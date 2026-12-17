@@ -31,6 +31,8 @@ export async function getFullProject(db: PrismaClient, projectId: string) {
       competitors: { orderBy: { createdAt: "desc" } },
       documents: { orderBy: { createdAt: "desc" } },
       adConnections: true,
+      gameAssets: { orderBy: { createdAt: "desc" } },
+      storyboards: { orderBy: { updatedAt: "desc" } },
     },
   });
   if (!proj) return null;

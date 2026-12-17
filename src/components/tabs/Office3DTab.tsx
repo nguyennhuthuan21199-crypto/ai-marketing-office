@@ -146,12 +146,12 @@ export function Office3DTab({
       {/* BỐ CỤC TRÊN CÙNG 1 MÀN HÌNH (ABOVE-THE-FOLD): Trái = Văn phòng 3D Sống Động | Phải = Kệ Ảnh & Ad Copy Thật */}
       <div
         className={`grid grid-cols-1 gap-3.5 ${
-          fullWidth3D || mode === "2D" ? "" : "lg:grid-cols-12"
+          fullWidth3D || mode === "2D" ? "" : "md:grid-cols-12"
         }`}
       >
         <div
           className={
-            fullWidth3D || mode === "2D" ? "w-full" : "lg:col-span-7"
+            fullWidth3D || mode === "2D" ? "w-full" : "md:col-span-7"
           }
         >
           {mode === "2D" ? (
@@ -475,7 +475,7 @@ export function Office3DTab({
         {/* CỘT PHẢI (5 cols — HIỂN THỊ NGAY TRÊN MÀN HÌNH KHÔNG CẦN CUỘN!): KỆ ẢNH & AD COPY THẬT */}
         <div
           className={
-            fullWidth3D || mode === "2D" ? "w-full" : "lg:col-span-5"
+            fullWidth3D || mode === "2D" ? "w-full" : "md:col-span-5"
           }
         >
           <OfficeCreativeGalleryShelf

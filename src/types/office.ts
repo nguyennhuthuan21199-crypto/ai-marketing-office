@@ -66,6 +66,7 @@ export type TabKey =
   | "office3d"
   | "adops"
   | "studio"
+  | "storyboard"
   | "competitors"
   | "kanban"
   | "overview"
@@ -73,6 +74,209 @@ export type TabKey =
   | "calendar"
   | "analytics"
   | "autopilot";
+
+export interface AdFontOption {
+  id: string;
+  shortName: string;
+  label: string;
+  family: string;
+  cssName: string;
+  weight: number;
+  sample: string;
+}
+
+export const VIETNAMESE_AD_FONTS: AdFontOption[] = [
+  {
+    id: "be-vietnam",
+    shortName: "Be Vietnam Pro",
+    label: "Be Vietnam Pro (Hiện đại · Chuẩn UA)",
+    family: '"Be Vietnam Pro", system-ui, sans-serif',
+    cssName: "Be Vietnam Pro",
+    weight: 900,
+    sample: "SIÊU PHẨM ĐẠI CHIẾN",
+  },
+  {
+    id: "montserrat",
+    shortName: "Montserrat",
+    label: "Montserrat Black (Đậm chắc · Game RPG)",
+    family: '"Montserrat", system-ui, sans-serif',
+    cssName: "Montserrat",
+    weight: 900,
+    sample: "NHẬN THẦN BINH SSR",
+  },
+  {
+    id: "oswald",
+    shortName: "Oswald",
+    label: "Oswald Bold (Cao gọn · Công thành SLG)",
+    family: '"Oswald", system-ui, sans-serif',
+    cssName: "Oswald",
+    weight: 700,
+    sample: "CÔNG THÀNH ĐẠI CHIẾN",
+  },
+  {
+    id: "anton",
+    shortName: "Anton Impact",
+    label: "Anton Impact (Siêu đập mắt · Hook 3s)",
+    family: '"Anton", Impact, sans-serif',
+    cssName: "Anton",
+    weight: 400,
+    sample: "99% NGƯỜI CHƠI THUA!",
+  },
+  {
+    id: "baloo",
+    shortName: "Baloo 2",
+    label: "Baloo 2 ExtraBold (Bo tròn · Casual / Puzzle)",
+    family: '"Baloo 2", system-ui, sans-serif',
+    cssName: "Baloo 2",
+    weight: 800,
+    sample: "NỔ COMBO QUÀ TÂN THỦ",
+  },
+  {
+    id: "chakra",
+    shortName: "Chakra Petch",
+    label: "Chakra Petch (Góc cạnh · Sci-Fi / E-Sports)",
+    family: '"Chakra Petch", system-ui, sans-serif',
+    cssName: "Chakra Petch",
+    weight: 700,
+    sample: "ĐẤU TRƯỜNG CYBER PK",
+  },
+  {
+    id: "noto-serif",
+    shortName: "Noto Serif",
+    label: "Noto Serif Black (Cổ trang · Kiếm hiệp)",
+    family: '"Noto Serif", Georgia, serif',
+    cssName: "Noto Serif",
+    weight: 900,
+    sample: "TUYỆT ĐỈNH KIẾM HIỆP",
+  },
+];
+
+export interface CuratedDemoAsset {
+  id: string;
+  title: string;
+  badge: string;
+  imageUrl: string;
+  promptTemplate: string;
+  artStyleHint: string;
+}
+
+export const CURATED_DEMO_ASSETS: CuratedDemoAsset[] = [
+  {
+    id: "demo-ugc-cafe",
+    title: "Demo Bạn Nữ Cầm Máy (UGC Cafe)",
+    badge: "CTR Cao Nhất",
+    imageUrl: "/generated/demo-ugc-cafe.webp",
+    promptTemplate:
+      "Ảnh chụp thật bạn nữ ngồi bàn gỗ quán cafe nắng ấm hào hứng cầm ngang điện thoại chiến trận đánh Boss rực lửa",
+    artStyleHint:
+      "Photorealistic real-life photograph shot on Sony A7R V 35mm f/1.4 lens, authentic natural lighting, realistic human skin and hands, shallow depth of field",
+  },
+  {
+    id: "demo-ugc-room",
+    title: "Demo Game Thủ Phòng LED Cầm Máy",
+    badge: "UGC Đời Thực",
+    imageUrl: "/generated/demo-ugc-room.webp",
+    promptTemplate:
+      "Ảnh chụp thật nam game thủ cười phấn khích trong phòng gaming ánh đèn LED ấm cầm ngang điện thoại chiến kiếm sĩ rồng lửa",
+    artStyleHint:
+      "Photorealistic real-life photograph shot on Sony A7R V 35mm f/1.4 lens, warm ambient room lighting, realistic skin and hands",
+  },
+  {
+    id: "demo-fire-dragon",
+    title: "Demo Đại Kiếm Lửa Đấu Rồng Khổng Lồ",
+    badge: "UE5 Điện Ảnh",
+    imageUrl: "/generated/demo-fire-dragon.webp",
+    promptTemplate:
+      "Hiệp sĩ giáp chiến cầm đại kiếm dung nham phát sáng đối diện Rồng Lửa khổng lồ gầm vang trên đỉnh núi đá",
+    artStyleHint:
+      "AAA 3D mobile game Unreal Engine 5 key art, dramatic volumetric lighting, glowing weapon VFX, ultra detailed",
+  },
+  {
+    id: "demo-gacha-chest",
+    title: "Demo Mở Rương Nổ Thần Binh SSR",
+    badge: "FOMO / Giftcode",
+    imageUrl: "/generated/demo-gacha-chest.webp",
+    promptTemplate:
+      "Rương kho báu hoàng kim chạm khắc tinh xảo bật mở tung luồng sáng vàng kim và hàng loạt thần kiếm SSR lơ lửng",
+    artStyleHint:
+      "AAA 3D mobile game Unreal Engine 5 key art, dramatic volumetric lighting, glowing weapon VFX, ultra detailed",
+  },
+  {
+    id: "demo-rpg-boss",
+    title: "Demo Đại Chiến Rồng Boss 5% HP",
+    badge: "Playable RPG",
+    imageUrl: "/generated/rpg-boss-playable.jpg",
+    promptTemplate:
+      "Chiến binh giáp hoàng kim tung tuyệt kỹ kiếm khí đối đầu Rồng Lửa khổng lồ trên đỉnh vách đá cổ đại",
+    artStyleHint:
+      "AAA 3D mobile game Unreal Engine 5 key art, dramatic volumetric lighting, glowing weapon VFX, ultra detailed",
+  },
+  {
+    id: "demo-lv1-lv99",
+    title: "Demo Tiến Hóa Tân Thủ Lv.1 → Lv.99",
+    badge: "Progression",
+    imageUrl: "/generated/rpg-lv1-lv99.jpg",
+    promptTemplate:
+      "Khung hình đối lập sự lột xác ngoạn mục từ nhân vật tân thủ áo vải Lv.1 tiến hóa thành Chiến Thần giáp rồng phát sáng Lv.99",
+    artStyleHint:
+      "AAA 3D mobile game Unreal Engine 5 key art, dramatic volumetric lighting, high contrast progression comparison",
+  },
+  {
+    id: "demo-puzzle-blocks",
+    title: "Demo Giải Đố Khối Gỗ & Pha Lê",
+    badge: "Casual / ASMR",
+    imageUrl: "/generated/puzzle-block-fail.jpg",
+    promptTemplate:
+      "Bàn cờ giải đố 3D khối gỗ và đá quý pha lê phát sáng bùng nổ hiệu ứng chuỗi combo cầu vồng mãn nhãn",
+    artStyleHint:
+      "Bright colorful 3D tactile casual mobile puzzle game render, glossy blocks and gems, satisfying high contrast lighting",
+  },
+  {
+    id: "demo-lava-rescue",
+    title: "Demo Thử Thách Giải Cứu 99% Thua",
+    badge: "Fail-Hook 3s",
+    imageUrl: "/generated/puzzle-lava-rescue.jpg",
+    promptTemplate:
+      "Màn thử thách rút chốt giải đố 3D kịch tính với kho báu vàng rực và bẫy dung nham nóng chảy",
+    artStyleHint:
+      "Bright colorful 3D tactile casual mobile puzzle game render, Pixar-level 3D materials, dramatic lava glow",
+  },
+];
+
+export interface GameAssetDTO {
+  id: string;
+  projectId: string;
+  kind: string; // REAL_GAME | DEMO_REF
+  title: string;
+  imageUrl: string;
+  notes: string;
+  createdAt: string;
+}
+
+export interface StoryboardFrameDTO {
+  frameIndex: number;
+  timeRange: string;
+  phaseTitle: string;
+  visualDescription: string;
+  overlayText: string;
+  voiceover: string;
+  sfx: string;
+  imageUrl: string;
+  imageSource?: string;
+}
+
+export interface StoryboardDTO {
+  id: string;
+  projectId: string;
+  title: string;
+  formula: string;
+  channel: string;
+  aspectRatio: string;
+  hooksJson: string;
+  framesJson: string;
+  createdAt: string;
+  updatedAt: string;
+}
 
 export interface AgentDTO {
   id: string;
@@ -193,6 +397,8 @@ export interface ProjectDTO {
   competitors: CompetitorGameDTO[];
   documents: GameDocumentDTO[];
   adConnections: AdConnectionDTO[];
+  gameAssets?: GameAssetDTO[];
+  storyboards?: StoryboardDTO[];
 }
 
 export const GAME_CHANNELS: ChannelKey[] = [

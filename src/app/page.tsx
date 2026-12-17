@@ -22,6 +22,8 @@ export default async function HomePage() {
         competitors: { orderBy: { createdAt: "desc" } },
         documents: { orderBy: { createdAt: "desc" } },
         adConnections: true,
+        gameAssets: { orderBy: { createdAt: "desc" } },
+        storyboards: { orderBy: { updatedAt: "desc" } },
       },
     });
 

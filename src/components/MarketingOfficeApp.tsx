@@ -5,6 +5,7 @@ import {
   BarChart3,
   Bot,
   CalendarDays,
+  Clapperboard,
   Compass,
   Cuboid,
   KanbanSquare,
@@ -31,6 +32,7 @@ import { AnalyticsTab } from "./tabs/AnalyticsTab";
 import { AutopilotTab } from "./tabs/AutopilotTab";
 import { CompetitorSpyTab } from "./tabs/CompetitorSpyTab";
 import { CreativeStudioTab } from "./tabs/CreativeStudioTab";
+import { StoryboardTab } from "./tabs/StoryboardTab";
 import { AdOpsCenterTab } from "./tabs/AdOpsCenterTab";
 import { AISettingsModal } from "./AISettingsModal";
 import { exportProjectTasksToCSV } from "@/lib/export-utils";
@@ -56,6 +58,10 @@ export function MarketingOfficeApp({
   const [selectedAgentFilter, setSelectedAgentFilter] = useState<string>("ALL");
   const [studioInitialTask, setStudioInitialTask] =
     useState<KanbanTaskDTO | null>(null);
+  const [storyboardInitialAsset, setStoryboardInitialAsset] = useState<{
+    imageUrl: string;
+    title: string;
+  } | null>(null);
 
   // Task Modal state
   const [modalOpen, setModalOpen] = useState(false);
@@ -126,18 +132,31 @@ export function MarketingOfficeApp({
   }[] = [
     {
       key: "office3d",
-      label: "1. Văn Phòng & Tạo Ảnh",
-      icon: <Cuboid className="h-4 w-4" />,
+      label: "1. Văn Phòng 3D",
+      icon: <Cuboid className="h-3.5 w-3.5" />,
     },
     {
       key: "studio",
-      label: "2. Xưởng Đóng Chữ",
-      icon: <Palette className="h-4 w-4" />,
+      label: "2. Xưởng Ảnh & Font",
+      icon: <Palette className="h-3.5 w-3.5" />,
+      badge:
+        activeProject.gameAssets && activeProject.gameAssets.length > 0
+          ? activeProject.gameAssets.length
+          : undefined,
+    },
+    {
+      key: "storyboard",
+      label: "3. Storyboard Video",
+      icon: <Clapperboard className="h-3.5 w-3.5" />,
+      badge:
+        activeProject.storyboards && activeProject.storyboards.length > 0
+          ? activeProject.storyboards.length
+          : undefined,
     },
     {
       key: "strategy",
-      label: "3. Tài Liệu GDD",
-      icon: <Compass className="h-4 w-4" />,
+      label: "4. Tài Liệu GDD",
+      icon: <Compass className="h-3.5 w-3.5" />,
       badge:
         activeProject.documents && activeProject.documents.length > 0
           ? activeProject.documents.length
@@ -145,16 +164,16 @@ export function MarketingOfficeApp({
     },
     {
       key: "competitors",
-      label: "4. Soi Đối Thủ",
-      icon: <Search className="h-4 w-4" />,
+      label: "5. Soi Đối Thủ",
+      icon: <Search className="h-3.5 w-3.5" />,
     },
     {
       key: "adops",
-      label: "5. Set Camp & ROAS",
-      icon: <Rocket className="h-4 w-4" />,
+      label: "6. Set Camp & ROAS",
+      icon: <Rocket className="h-3.5 w-3.5" />,
       badge:
         activeProject.dataSource && activeProject.dataSource !== "DEMO"
-          ? "Số thật"
+          ? "Live"
           : undefined,
     },
   ];
@@ -639,9 +658,9 @@ export function MarketingOfficeApp({
           {/* Thanh Menu 5 Bước 1 Dòng Duy Nhất (Không Bị Rớt Dòng Ở 1440px!) */}
           <nav
             aria-label="Hệ thống Tabs quản trị Văn phòng Game Marketing"
-            className="mb-3 flex items-center justify-between gap-2 overflow-x-auto rounded-2xl border border-slate-200 bg-white px-2 py-1.5 shadow-sm"
+            className="mb-3 flex flex-wrap items-center justify-between gap-1.5 rounded-2xl border border-slate-200 bg-white px-2 py-1.5 shadow-sm"
           >
-            <div className="flex items-center gap-1">
+            <div className="flex flex-wrap items-center gap-1">
               {primaryTabs.map((tab) => {
                 const isActive = activeTab === tab.key;
                 return (
@@ -649,7 +668,7 @@ export function MarketingOfficeApp({
                     key={tab.key}
                     type="button"
                     onClick={() => setActiveTab(tab.key)}
-                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                    className={`inline-flex shrink-0 items-center gap-1 rounded-xl px-2 py-1.5 text-[11.5px] font-bold transition ${
                       isActive
                         ? "bg-indigo-600 text-white shadow-sm"
                         : "text-slate-700 hover:bg-slate-100 hover:text-slate-900"
@@ -684,13 +703,13 @@ export function MarketingOfficeApp({
                     setActiveTab(e.target.value as TabKey);
                   }
                 }}
-                className={`rounded-xl border px-2.5 py-1.5 text-xs font-bold outline-none transition ${
+                className={`w-[116px] truncate rounded-xl border px-2 py-1.5 text-[11.5px] font-bold outline-none transition ${
                   extraTabs.some((t) => t.key === activeTab)
                     ? "border-indigo-600 bg-indigo-50 text-indigo-800"
                     : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
                 }`}
               >
-                <option value="">⚙️ Bảng khác...</option>
+                <option value="">⚙️ Khác...</option>
                 {extraTabs.map((et) => (
                   <option key={et.key} value={et.key}>
                     {et.label}
@@ -742,6 +761,19 @@ export function MarketingOfficeApp({
             <CreativeStudioTab
               project={activeProject}
               initialTask={studioInitialTask}
+              onProjectUpdated={replaceProjectInState}
+              onShowToast={showToast}
+              onOpenStoryboardWithAsset={(imageUrl, title) => {
+                setStoryboardInitialAsset({ imageUrl, title });
+                setActiveTab("storyboard");
+              }}
+            />
+          )}
+
+          {activeTab === "storyboard" && (
+            <StoryboardTab
+              project={activeProject}
+              initialAsset={storyboardInitialAsset}
               onProjectUpdated={replaceProjectInState}
               onShowToast={showToast}
             />

@@ -14,6 +14,18 @@ export default function RootLayout({
 }) {
   return (
     <html lang="vi">
+      <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link
+          rel="preconnect"
+          href="https://fonts.gstatic.com"
+          crossOrigin="anonymous"
+        />
+        <link
+          rel="stylesheet"
+          href="https://fonts.googleapis.com/css2?family=Anton&family=Baloo+2:wght@700;800&family=Be+Vietnam+Pro:wght@600;700;800;900&family=Chakra+Petch:wght@700&family=Montserrat:wght@700;800;900&family=Noto+Serif:wght@700;900&family=Oswald:wght@700&display=swap"
+        />
+      </head>
       <body className="min-h-screen bg-slate-50 text-slate-900">
         {children}
       </body>

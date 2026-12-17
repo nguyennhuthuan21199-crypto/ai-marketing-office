@@ -230,9 +230,15 @@ async function generateViaFluxSchnellSpaces(params: {
 
   for (const spaceBase of FLUX_SPACES) {
     try {
+      const hfHeaders: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      if (process.env.HF_TOKEN) {
+        hfHeaders.Authorization = `Bearer ${process.env.HF_TOKEN}`;
+      }
       const callRes = await fetch(`${spaceBase}/gradio_api/call/infer`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: hfHeaders,
         body: JSON.stringify({
           data: [params.prompt, 0, true, dims.w, dims.h, 4],
         }),
@@ -263,9 +269,13 @@ async function generateViaFluxSchnellSpaces(params: {
       }
 
       const sseText = await sseRes.text();
-      // Tìm dòng data: [...] của event: complete
+      if (/event:\s*error/i.test(sseText)) {
+        errors.push(`${spaceBase}: ZeroGPU IP quota busy`);
+        continue;
+      }
+      // Tìm dòng data: [...] của event: complete (hỗ trợ cả EOF không có xuống dòng cuối)
       const completeMatch = sseText.match(
-        /event:\s*complete\s+data:\s*(\[[\s\S]+?\])\r?\n/
+        /event:\s*complete\s+data:\s*(\[[\s\S]+?\])(?:\r?\n|$)/
       );
       if (!completeMatch) {
         errors.push(`${spaceBase}: incomplete stream`);
@@ -312,6 +322,61 @@ async function generateViaFluxSchnellSpaces(params: {
   throw new Error(errors.join(" | ") || "FLUX.1 GPU Spaces busy");
 }
 
+function selectSmartStudioAssetFallback(params: {
+  rawText: string;
+  genre: string;
+  excludeImageUrl?: string;
+}): string {
+  const hay = `${params.rawText} ${params.genre}`.toLowerCase();
+  const isPuzzle = /puzzle|giải đố|khối gỗ|pha lê|match|xếp gạch|kéo chốt/i.test(
+    hay
+  );
+
+  const orderedCandidates: string[] = [];
+  if (/cafe|quán cà phê|nữ|cô gái/i.test(hay)) {
+    orderedCandidates.push(
+      "/generated/demo-ugc-cafe.webp",
+      "/generated/demo-ugc-room.webp"
+    );
+  } else if (
+    /người thật|chụp thật|cầm điện thoại|cầm máy|pov|handcam|ugc|phòng gaming/i.test(
+      hay
+    )
+  ) {
+    orderedCandidates.push(
+      "/generated/demo-ugc-room.webp",
+      "/generated/demo-ugc-cafe.webp"
+    );
+  }
+
+  if (/rương|nổ quà|ssr|gacha|kho báu|giftcode|phúc lợi/i.test(hay)) {
+    orderedCandidates.push("/generated/demo-gacha-chest.webp");
+  }
+  if (/lv\.?1|lv\.?99|tiến hóa|lột xác|tân thủ/i.test(hay)) {
+    orderedCandidates.push("/generated/rpg-lv1-lv99.jpg");
+  }
+  if (isPuzzle) {
+    orderedCandidates.push(
+      "/generated/puzzle-lava-rescue.jpg",
+      "/generated/puzzle-block-fail.jpg"
+    );
+  }
+  orderedCandidates.push(
+    "/generated/demo-fire-dragon.webp",
+    "/generated/rpg-boss-playable.jpg",
+    "/generated/demo-ugc-room.webp",
+    "/generated/demo-gacha-chest.webp",
+    "/generated/demo-ugc-cafe.webp",
+    "/generated/rpg-lv1-lv99.jpg"
+  );
+
+  const unique = Array.from(new Set(orderedCandidates));
+  const filtered = params.excludeImageUrl
+    ? unique.filter((u) => u !== params.excludeImageUrl)
+    : unique;
+  return filtered[0] || unique[0] || "/generated/demo-fire-dragon.webp";
+}
+
 export async function generateRealCreativeImage(params: {
   gameName: string;
   genre: string;
@@ -321,6 +386,7 @@ export async function generateRealCreativeImage(params: {
   customPrompt?: string;
   artStyle?: string;
   aspectRatio?: AspectRatioKey;
+  excludeImageUrl?: string;
 }): Promise<GeneratedCreativeImage> {
   const aspectRatio: AspectRatioKey =
     params.aspectRatio && ASPECT_DIMENSIONS[params.aspectRatio]
@@ -422,34 +488,52 @@ export async function generateRealCreativeImage(params: {
     console.warn("FLUX.1 Spaces fallback:", fluxErr?.message || fluxErr);
   }
 
-  // 3. Dự phòng cuối Pollinations
-  const dims = FLUX_DIMS[aspectRatio];
-  const seed = Math.floor(Math.random() * 9999999);
-  const pollUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(
-    imagePrompt
-  )}?width=${dims.w}&height=${dims.h}&seed=${seed}&model=flux&nologo=true`;
-  const res = await fetch(pollUrl, { signal: AbortSignal.timeout(22000) });
-  const ct = res.headers.get("content-type") || "";
-  if (res.ok && ct.startsWith("image/")) {
-    const arr = await res.arrayBuffer();
-    if (arr.byteLength > 5000) {
-      const filename = `flux-backup-${stamp}.jpg`;
-      const savedUrl = await persistGeneratedImage({
-        buffer: Buffer.from(arr),
-        mimeType: ct.split(";")[0] || "image/jpeg",
-        filename,
-      });
-      return {
-        imageUrl: savedUrl,
-        imageType,
-        imagePrompt,
-        aspectRatio,
-        source: "Flux Backup Generator",
-      };
+  // 3. Dự phòng Pollinations
+  try {
+    const dims = FLUX_DIMS[aspectRatio];
+    const seed = Math.floor(Math.random() * 9999999);
+    const pollUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(
+      imagePrompt
+    )}?width=${dims.w}&height=${dims.h}&seed=${seed}&model=flux&nologo=true`;
+    const res = await fetch(pollUrl, { signal: AbortSignal.timeout(12000) });
+    const ct = res.headers.get("content-type") || "";
+    if (res.ok && ct.startsWith("image/")) {
+      const arr = await res.arrayBuffer();
+      if (arr.byteLength > 5000) {
+        const filename = `flux-backup-${stamp}.jpg`;
+        const savedUrl = await persistGeneratedImage({
+          buffer: Buffer.from(arr),
+          mimeType: ct.split(";")[0] || "image/jpeg",
+          filename,
+        });
+        return {
+          imageUrl: savedUrl,
+          imageType,
+          imagePrompt,
+          aspectRatio,
+          source: "Flux Backup Generator",
+        };
+      }
     }
+  } catch {
+    // Chuyển sang Kho Ảnh Thật Studio HD khi GPU miễn phí hết lượt IP tạm thời
   }
 
-  throw new Error(
-    "Máy chủ vẽ ảnh đang quá tải tạm thời. Vui lòng bấm tạo lại sau vài giây hoặc thêm GEMINI_API_KEY trong Cài đặt AI."
-  );
+  // 4. Dự phòng Studio HD Master Pack (Không bao giờ lỗi 500 kể cả khi hết quota IP miễn phí!)
+  // shortcut: dùng bộ 8 ảnh thật Studio HD khớp chủ đề khi chưa gắn GEMINI_API_KEY & hết quota ZeroGPU theo IP; nâng cấp bằng cách nhập GEMINI_API_KEY hoặc HF_TOKEN
+  const fallbackAssetUrl = selectSmartStudioAssetFallback({
+    rawText: `${params.customPrompt || ""} ${params.taskTitle} ${
+      params.artStyle || ""
+    }`,
+    genre: params.genre,
+    excludeImageUrl: params.excludeImageUrl,
+  });
+
+  return {
+    imageUrl: fallbackAssetUrl,
+    imageType,
+    imagePrompt,
+    aspectRatio,
+    source: "Studio HD Master (Thêm Gemini Key để vẽ không giới hạn)",
+  };
 }

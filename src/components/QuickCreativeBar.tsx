@@ -432,13 +432,14 @@ export function OfficeCreativeGalleryShelf({
             </button>
           </div>
         ) : (
-          <div
-            className={`grid gap-3 overflow-y-auto pr-1 ${
-              compactSidePanel
-                ? "flex-1 grid-cols-2"
-                : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4"
-            }`}
-          >
+          <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+            <div
+              className={`grid gap-2.5 ${
+                compactSidePanel
+                  ? "grid-cols-2"
+                  : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4"
+              }`}
+            >
             {visualTasks.map((task) => {
               const isApproved =
                 task.column === "SCHEDULED" || task.column === "PUBLISHED";
@@ -448,7 +449,7 @@ export function OfficeCreativeGalleryShelf({
                   className="group flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-slate-50 shadow-sm transition hover:border-indigo-400"
                 >
                   {/* Thumbnail bấm mở Lightbox Fullsize + Nút Xóa Góc Phải */}
-                  <div className="relative aspect-[9/12] w-full overflow-hidden bg-slate-900">
+                  <div className="relative h-44 w-full shrink-0 overflow-hidden bg-slate-900">
                     <button
                       type="button"
                       onClick={() => setLightboxTask(task)}
@@ -570,6 +571,7 @@ export function OfficeCreativeGalleryShelf({
                 </div>
               );
             })}
+            </div>
           </div>
         )}
       </div>

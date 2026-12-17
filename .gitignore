@@ -13,6 +13,9 @@ public/generated/upload-*
 public/generated/flux-real-*
 public/generated/nanobanana-*
 public/generated/ad-banner-*
+public/generated/game-asset-*
+public/generated/game-real-*
+public/generated/storyboard-*
 
 # Environment secrets
 .env
