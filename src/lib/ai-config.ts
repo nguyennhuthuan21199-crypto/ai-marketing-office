@@ -19,7 +19,7 @@ const DB_SETTING_KEY = "ai_settings";
 const DEFAULT_SETTINGS: AISettings = {
   provider: "auto",
   geminiApiKey: "",
-  geminiTextModel: "gemini-4-hydrogen",
+  geminiTextModel: "gemini-2.5-flash",
   geminiImageModel: "gemini-nano-banana-2.1",
   openaiBaseUrl: "https://api.groq.com/openai/v1",
   openaiApiKey: "",
@@ -117,36 +117,60 @@ export async function callRealLLM(params: {
   const settings = await loadAISettings();
   const errors: string[] = [];
 
-  // 1. Google Gemini 4 Interactions API (SDK chuẩn v3.11+)
+  // 1. Google Gemini API (Tương thích 100% mọi Key miễn phí từ Google AI Studio!)
   if (
     settings.geminiApiKey &&
     (settings.provider === "auto" || settings.provider === "gemini")
   ) {
-    try {
-      const ai = new GoogleGenAI({ apiKey: settings.geminiApiKey });
-      const reqPayload: Record<string, unknown> = {
-        model: settings.geminiTextModel || "gemini-4-hydrogen",
-        system_instruction: params.systemPrompt,
-        input: params.userPrompt,
-        store: false,
-      };
-      if (params.jsonSchema) {
-        reqPayload.response_format = {
-          type: "text",
-          mime_type: "application/json",
-          schema: params.jsonSchema,
-        };
+    const ai = new GoogleGenAI({ apiKey: settings.geminiApiKey });
+    const preferredModel = settings.geminiTextModel || "gemini-2.5-flash";
+
+    // 1A. Ưu tiên gọi generateContent chuẩn với gemini-2.5-flash (chạy mượt 100% với Free Tier Key AIzaSy...)
+    const candidateModels = Array.from(
+      new Set([preferredModel, "gemini-2.5-flash", "gemini-2.0-flash"])
+    );
+    for (const mdl of candidateModels) {
+      try {
+        if (mdl.startsWith("gemini-4") || mdl.startsWith("gemini-3.5")) {
+          const reqPayload: Record<string, unknown> = {
+            model: mdl,
+            system_instruction: params.systemPrompt,
+            input: params.userPrompt,
+            store: false,
+          };
+          if (params.jsonSchema) {
+            reqPayload.response_format = {
+              type: "text",
+              mime_type: "application/json",
+              schema: params.jsonSchema,
+            };
+          }
+          const interaction: any = await ai.interactions.create(
+            reqPayload as any
+          );
+          const outText = String(interaction?.output_text || "").trim();
+          if (outText) {
+            return { text: outText, providerUsed: `Gemini (${mdl})` };
+          }
+        } else {
+          const resp = await ai.models.generateContent({
+            model: mdl,
+            contents: params.userPrompt,
+            config: {
+              systemInstruction: params.systemPrompt,
+              ...(params.jsonSchema
+                ? { responseMimeType: "application/json" }
+                : {}),
+            },
+          });
+          const outText = String(resp.text || "").trim();
+          if (outText) {
+            return { text: outText, providerUsed: `Gemini (${mdl})` };
+          }
+        }
+      } catch (err: any) {
+        errors.push(`Gemini(${mdl}): ${err?.message || String(err)}`);
       }
-      const interaction: any = await ai.interactions.create(reqPayload as any);
-      const outText = String(interaction?.output_text || "").trim();
-      if (outText) {
-        return {
-          text: outText,
-          providerUsed: `Gemini (${settings.geminiTextModel})`,
-        };
-      }
-    } catch (err: any) {
-      errors.push(`Gemini: ${err?.message || String(err)}`);
     }
   }
 
@@ -201,25 +225,26 @@ export async function callRealLLM(params: {
     }
   }
 
-  // 3. Free Cloud Anonymous LLM (POST https://text.pollinations.ai/ — không cần API Key)
+  // 3. Free Cloud Anonymous LLM (POST https://text.pollinations.ai/openai — không chỉ định alias cũ bị lỗi)
   try {
-    const res = await fetch("https://text.pollinations.ai/", {
+    const res = await fetch("https://text.pollinations.ai/openai", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: "openai-fast",
         messages: [
           { role: "system", content: params.systemPrompt },
           { role: "user", content: params.userPrompt },
         ],
         seed: Math.floor(Math.random() * 100000),
-        jsonMode: Boolean(params.jsonSchema),
       }),
-      signal: AbortSignal.timeout(12000),
+      signal: AbortSignal.timeout(10000),
     });
 
     if (res.ok) {
-      const content = (await res.text()).trim();
+      const data: any = await res.json().catch(() => null);
+      const content = String(
+        data?.choices?.[0]?.message?.content || ""
+      ).trim();
       if (content) {
         return {
           text: content,
@@ -228,7 +253,7 @@ export async function callRealLLM(params: {
       }
     } else {
       const errBody = await res.text();
-      errors.push(`FreeCloud HTTP ${res.status}: ${errBody.slice(0, 140)}`);
+      errors.push(`FreeCloud HTTP ${res.status}: ${errBody.slice(0, 120)}`);
     }
   } catch (err: any) {
     errors.push(`FreeCloud: ${err?.message || String(err)}`);

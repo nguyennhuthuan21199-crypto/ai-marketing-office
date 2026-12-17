@@ -25,6 +25,7 @@ export default function RootLayout({
           rel="stylesheet"
           href="https://fonts.googleapis.com/css2?family=Anton&family=Baloo+2:wght@700;800&family=Be+Vietnam+Pro:wght@600;700;800;900&family=Chakra+Petch:wght@700&family=Montserrat:wght@700;800;900&family=Noto+Serif:wght@700;900&family=Oswald:wght@700&display=swap"
         />
+        <script src="https://js.puter.com/v2/" async />
       </head>
       <body className="min-h-screen bg-slate-50 text-slate-900">
         {children}

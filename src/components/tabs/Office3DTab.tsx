@@ -30,6 +30,7 @@ import {
   OfficeCreativeGalleryShelf,
   QuickCreativeBar,
 } from "../QuickCreativeBar";
+import { LivePipelineDirector } from "../office3d/LivePipelineDirector";
 
 const GameOffice3DCanvas = dynamic(
   () => import("../office3d/GameOffice3DCanvas"),
@@ -45,6 +46,8 @@ const GameOffice3DCanvas = dynamic(
 
 interface Office3DTabProps {
   project: ProjectDTO;
+  hasCustomAIKey?: boolean;
+  onOpenAISettings?: () => void;
   executingAgentId: string | null;
   executingTaskId: string | null;
   regeneratingImageTaskId: string | null;
@@ -64,6 +67,8 @@ interface Office3DTabProps {
 
 export function Office3DTab({
   project,
+  hasCustomAIKey,
+  onOpenAISettings,
   executingAgentId,
   executingTaskId,
   regeneratingImageTaskId,
@@ -88,6 +93,7 @@ export function Office3DTab({
   const [cameraFocusZone, setCameraFocusZone] = useState<string | null>(null);
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
   const [selectedZoneKey, setSelectedZoneKey] = useState<string | null>(null);
+  const [pipelineAgentId, setPipelineAgentId] = useState<string | null>(null);
   const [autoGeneratingShelf, setAutoGeneratingShelf] = useState(false);
 
   const selectedAgent =
@@ -134,7 +140,21 @@ export function Office3DTab({
 
   return (
     <div className="space-y-3">
-      {/* Thanh 1-2-3 & Ô Chat Tạo Ảnh Giống ChatGPT (Gọn 1 khối trên cùng) */}
+      {/* DÂY CHUYỀN SẢN XUẤT TỰ ĐỘNG 5 PHÒNG BAN -> ĐIỀU KHIỂN CAMERA/NHÂN VẬT 3D & XUẤT GÓI .ZIP CHẠY ADS THẬT */}
+      <LivePipelineDirector
+        project={project}
+        hasCustomAIKey={hasCustomAIKey}
+        onOpenAISettings={onOpenAISettings}
+        onProjectUpdated={onProjectUpdated}
+        onFocus3DZone={(z) => {
+          setCameraFocusZone(z);
+          setSelectedZoneKey(z);
+        }}
+        onHighlightAgentId={(aId) => setPipelineAgentId(aId)}
+        onShowToast={onShowToast}
+      />
+
+      {/* Thanh Tạo Nhanh Ảnh Lẻ 1-Chạm */}
       <QuickCreativeBar
         project={project}
         onProjectUpdated={onProjectUpdated}
@@ -177,7 +197,7 @@ export function Office3DTab({
                 selectedAgentId={selectedAgentId}
                 selectedZoneKey={selectedZoneKey}
                 cameraFocusZone={cameraFocusZone}
-                executingAgentId={executingAgentId}
+                executingAgentId={pipelineAgentId || executingAgentId}
                 labelMode={labelMode}
                 onSelectAgent={(a: AgentDTO | null) =>
                   setSelectedAgentId(a ? a.id : null)

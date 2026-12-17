@@ -94,22 +94,24 @@ export async function POST(req: Request) {
   try {
     const body = await req.json();
 
-    // Lưu ảnh Banner đã đóng chữ quảng cáo từ Canvas Studio
+    // Lưu ảnh Banner đã đóng chữ quảng cáo từ Canvas Studio (dùng indexOf thay vì Regex để không tràn stack với PNG >4MB!)
     if (body.exportedDataUrl && typeof body.exportedDataUrl === "string") {
-      const match = body.exportedDataUrl.match(
-        /^data:image\/(png|jpeg|webp);base64,(.+)$/
-      );
-      if (!match) {
+      const markerIdx = body.exportedDataUrl.indexOf(";base64,");
+      const headerPart =
+        markerIdx > 0 ? body.exportedDataUrl.slice(0, markerIdx) : "";
+      const subtypeMatch = headerPart.match(/^data:image\/(png|jpeg|webp)$/);
+      if (!subtypeMatch || markerIdx < 0) {
         return NextResponse.json(
           { error: "Định dạng ảnh xuất không hợp lệ." },
           { status: 400 }
         );
       }
-      const subtype = match[1];
+      const subtype = subtypeMatch[1];
+      const b64Payload = body.exportedDataUrl.slice(markerIdx + 8);
       const ext = subtype === "jpeg" ? "jpg" : subtype;
       const filename = `ad-banner-${Date.now()}.${ext}`;
       const savedUrl = await persistGeneratedImage({
-        buffer: Buffer.from(match[2], "base64"),
+        buffer: Buffer.from(b64Payload, "base64"),
         mimeType: `image/${subtype}`,
         filename,
       });

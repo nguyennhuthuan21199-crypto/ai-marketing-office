@@ -722,6 +722,8 @@ export function MarketingOfficeApp({
           {activeTab === "office3d" && (
             <Office3DTab
               project={activeProject}
+              hasCustomAIKey={hasCustomAIKey}
+              onOpenAISettings={() => setAiSettingsOpen(true)}
               executingAgentId={executingAgentId}
               executingTaskId={executingTaskId}
               regeneratingImageTaskId={regeneratingImageTaskId}

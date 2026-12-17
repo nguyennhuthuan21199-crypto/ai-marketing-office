@@ -5,6 +5,7 @@ import {
   Check,
   Clapperboard,
   Download,
+  FolderArchive,
   FolderOpen,
   ImagePlus,
   Layers,
@@ -27,6 +28,8 @@ import {
   VIETNAMESE_AD_FONTS,
 } from "@/types/office";
 import { downloadCleanRealImage } from "../QuickCreativeBar";
+import { renderMultiSizeBannerSuite } from "@/lib/ad-pack-renderer";
+import { buildZipBlob, triggerBlobDownload } from "@/lib/zip-builder";
 
 type LayoutTemplate =
   | "BOTTOM_CLEAN"
@@ -299,7 +302,9 @@ export function CreativeStudioTab({
   }, [refreshGallery]);
 
   const buildSmartBannerCopyVariants = useCallback(() => {
-    const cleanGame = project.name.toUpperCase();
+    const cleanGame = (
+      project.name.split(/\s+[-–—|:]\s+/)[0]?.trim() || project.name
+    ).toUpperCase();
     const msgClean = project.keyMessage
       .replace(/\s+/g, " ")
       .replace(/\.+!/g, "!")
@@ -563,7 +568,12 @@ export function CreativeStudioTab({
       ctx.strokeStyle = "#fbbf24";
       ctx.stroke();
 
-      ctx.font = `${fontWeight} ${Math.round(W * 0.034 * scaleMul)}px ${fontFamily}`;
+      let subFontPx = Math.round(W * 0.034 * scaleMul);
+      while (subFontPx > 16) {
+        ctx.font = `${fontWeight} ${subFontPx}px ${fontFamily}`;
+        if (ctx.measureText(subtext).width <= W - pad * 2 - 36) break;
+        subFontPx -= 2;
+      }
       ctx.fillStyle = "#fde047";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
@@ -573,7 +583,7 @@ export function CreativeStudioTab({
     }
 
     if (headline.trim()) {
-      const headSize = Math.round(W * 0.068 * scaleMul);
+      const headSize = Math.round(W * 0.066 * scaleMul);
       ctx.font = `${fontWeight} ${headSize}px ${fontFamily}`;
       const lines = wrapCanvasText(ctx, headline, W - pad * 2);
       const lineStep = headSize * 1.18;
@@ -588,6 +598,12 @@ export function CreativeStudioTab({
 
       lines.forEach((line, idx) => {
         const y = startY + idx * lineStep;
+        let linePx = headSize;
+        while (linePx > 32) {
+          ctx.font = `${fontWeight} ${linePx}px ${fontFamily}`;
+          if (ctx.measureText(line).width <= W - pad * 2) break;
+          linePx -= 2;
+        }
         ctx.strokeText(line, W / 2, y);
         ctx.fillStyle = headlineColor;
         ctx.fillText(line, W / 2, y);
@@ -817,6 +833,68 @@ export function CreativeStudioTab({
       );
     }, "image/png");
   };
+
+  const [exporting3Sizes, setExporting3Sizes] = useState(false);
+
+  const handleExportAll3SizesZip = async () => {
+    setExporting3Sizes(true);
+    try {
+      const banners = await renderMultiSizeBannerSuite({
+        slug: project.slug,
+        imageUrls: [bgImageUrl],
+        logoUrl: logoImageUrl || undefined,
+        font: activeFont,
+        topTag,
+        headline,
+        subtext,
+        ctaText,
+        accentColor,
+        headlineColor,
+      });
+      const zipBlob = buildZipBlob(
+        banners.map((b) => ({
+          path: b.filename,
+          data: b.bytes,
+        }))
+      );
+      const fname = `Bo_3_Banner_9x16_1x1_16x9_${project.slug}_${Date.now()}.zip`;
+      triggerBlobDownload(zipBlob, fname);
+      onShowToast(
+        `📦 Đã xuất gói .ZIP đủ 3 khổ Banner (1080×1920, 1080×1080, 1920×1080) bằng Font ${activeFont.shortName}!`
+      );
+    } catch (err: any) {
+      onShowToast(err?.message || "Không thể xuất bộ 3 khổ Banner.");
+    } finally {
+      setExporting3Sizes(false);
+    }
+  };
+
+  // Dán nhanh ảnh chụp màn hình game từ Clipboard (Ctrl+V) thẳng vào Kho Ảnh Thật & Bàn Đóng Chữ
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      const files: File[] = [];
+      for (const item of Array.from(items)) {
+        if (item.type.startsWith("image/")) {
+          const f = item.getAsFile();
+          if (f) {
+            files.push(
+              new File([f], `paste-studio-${Date.now()}.png`, { type: f.type })
+            );
+          }
+        }
+      }
+      if (files.length > 0) {
+        const dt = new DataTransfer();
+        files.forEach((f) => dt.items.add(f));
+        void handleUploadRealGameImages(dt.files);
+      }
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project.id]);
 
   const handleSaveBannerToKanban = async (createNewTask: boolean) => {
     const canvas = canvasRef.current;
@@ -1472,7 +1550,19 @@ export function CreativeStudioTab({
               className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 py-2.5 text-xs font-black text-slate-950 shadow-lg transition hover:bg-emerald-400"
             >
               <Download className="h-4 w-4" />
-              2. TẢI BANNER ĐÃ ĐÓNG CHỮ (.PNG {dims.exportW}×{dims.exportH})
+              2. TẢI BANNER ĐANG XEM (.PNG {dims.exportW}×{dims.exportH})
+            </button>
+
+            <button
+              type="button"
+              disabled={exporting3Sizes}
+              onClick={() => void handleExportAll3SizesZip()}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-400 via-yellow-300 to-cyan-300 py-2.5 text-xs font-black text-slate-950 shadow-lg transition hover:brightness-105 disabled:opacity-55"
+            >
+              <FolderArchive className="h-4 w-4" />
+              {exporting3Sizes
+                ? "Đang đóng gói 3 khổ..."
+                : "3. TẢI BỘ 3 KHỔ (9:16 + 1:1 + 16:9) .ZIP UP ADS"}
             </button>
           </div>
         </div>

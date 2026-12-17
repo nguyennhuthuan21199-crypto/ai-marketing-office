@@ -7,8 +7,10 @@ import {
   Copy,
   Download,
   FileDown,
+  Film,
   Image as ImageIcon,
   Layers,
+  Loader2,
   RefreshCw,
   Save,
   Sparkles,
@@ -22,8 +24,14 @@ import {
   ProjectDTO,
   StoryboardDTO,
   StoryboardFrameDTO,
+  VIETNAMESE_AD_FONTS,
 } from "@/types/office";
 import { downloadCleanRealImage } from "../QuickCreativeBar";
+import {
+  RenderedVideoAdResult,
+  renderMotionVideoAd,
+} from "@/lib/ad-pack-renderer";
+import { triggerBlobDownload } from "@/lib/zip-builder";
 
 type StoryboardFormulaKey =
   | "UGC_HANDCAM"
@@ -357,6 +365,10 @@ export function StoryboardTab({
   const [exportingPNG, setExportingPNG] = useState(false);
   const [pushingKanban, setPushingKanban] = useState(false);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [renderingVideo, setRenderingVideo] = useState(false);
+  const [videoPct, setVideoPct] = useState(0);
+  const [renderedVideo, setRenderedVideo] =
+    useState<RenderedVideoAdResult | null>(null);
 
   // Danh sách hợp nhất Ảnh Thật Game + Ảnh Demo Mẫu để gài vào Storyboard
   const availableAssets = useMemo(() => {
@@ -418,6 +430,7 @@ export function StoryboardTab({
       setEditHooks(JSON.parse(activeStoryboard.hooksJson || "[]"));
       setEditFrames(JSON.parse(activeStoryboard.framesJson || "[]"));
       setIsDirty(false);
+      setRenderedVideo(null);
     } catch {
       setEditHooks([]);
       setEditFrames([]);
@@ -663,6 +676,46 @@ export function StoryboardTab({
       onShowToast(err?.message || "Không thể xuất file PNG Storyboard.");
     } finally {
       setExportingPNG(false);
+    }
+  };
+
+  const handleRenderRealVideoFromStoryboard = async () => {
+    if (!activeStoryboard || editFrames.length === 0) return;
+    setRenderingVideo(true);
+    setVideoPct(0);
+    onShowToast(
+      "🎥 Đang kết xuất Video Quảng Cáo chuyển động thật (12s · 720×1280 · Có Nhạc & SFX)..."
+    );
+    try {
+      const vid = await renderMotionVideoAd({
+        slug: project.slug,
+        gameName: project.name,
+        imageUrls: editFrames.map((f) => f.imageUrl),
+        font: VIETNAMESE_AD_FONTS[0],
+        hookOverlay:
+          editFrames[0]?.overlayText || "SIÊU PHẨM ĐÁNG CHƠI NHẤT NĂM!",
+        gameplayOverlay:
+          editFrames[1]?.overlayText || "GAMEPLAY THẬT MƯỢT 60FPS",
+        climaxOverlay:
+          editFrames[2]?.overlayText || "NHẬN QUÀ TÂN THỦ SSR",
+        endcardCta:
+          editFrames[3]?.overlayText || `TẢI ${project.name.toUpperCase()}`,
+        damageCallout: /puzzle|giải đố|casual/i.test(project.industry)
+          ? "COMBO x25 PERFECT!"
+          : "CRIT -99,999 HP!",
+        giftcode: "TANTHU999",
+        durationSec: 12,
+        onProgress: (pct) => setVideoPct(pct),
+      });
+      setRenderedVideo(vid);
+      triggerBlobDownload(vid.blob, vid.filename);
+      onShowToast(
+        `🎉 Đã kết xuất & tải xuống Video Quảng Cáo (.${vid.ext.toUpperCase()}) từ 4 cảnh Storyboard!`
+      );
+    } catch (err: any) {
+      onShowToast(err?.message || "Không thể kết xuất Video lúc này.");
+    } finally {
+      setRenderingVideo(false);
     }
   };
 
@@ -941,6 +994,25 @@ export function StoryboardTab({
 
               <button
                 type="button"
+                disabled={renderingVideo}
+                onClick={() => void handleRenderRealVideoFromStoryboard()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-rose-600 to-fuchsia-600 px-3.5 py-2 text-xs font-black text-white shadow-sm hover:opacity-95 disabled:opacity-55"
+              >
+                {renderingVideo ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Đang dựng Video {videoPct}%...
+                  </>
+                ) : (
+                  <>
+                    <Film className="h-3.5 w-3.5" />
+                    Dựng &amp; Tải Video Ads (.MP4/.WebM 12s)
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
                 disabled={exportingPNG}
                 onClick={() => void handleExportSheetPNG()}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-500 disabled:opacity-50"
@@ -948,7 +1020,7 @@ export function StoryboardTab({
                 <ImageIcon className="h-3.5 w-3.5" />
                 {exportingPNG
                   ? "Đang kết xuất..."
-                  : "Xuất Bảng Storyboard (.PNG 1920×1380)"}
+                  : "Xuất Ảnh Storyboard (.PNG)"}
               </button>
 
               <button
@@ -980,6 +1052,45 @@ export function StoryboardTab({
               </button>
             </div>
           </div>
+
+          {/* TRÌNH XEM TRƯỚC VIDEO QUẢNG CÁO CHUYỂN ĐỘNG VỪA KẾT XUẤT TỪ 4 KHUNG STORYBOARD */}
+          {renderedVideo && (
+            <div className="flex flex-col items-center justify-between gap-4 rounded-2xl border-2 border-fuchsia-400 bg-slate-950 p-4 text-white sm:flex-row">
+              <div className="space-y-1.5">
+                <span className="inline-block rounded-full bg-fuchsia-600 px-2.5 py-0.5 text-[10px] font-black text-white">
+                  🎬 VIDEO QUẢNG CÁO CHUYỂN ĐỘNG 9:16 ĐÃ DỰNG XONG
+                </span>
+                <h4 className="text-sm font-extrabold text-white">
+                  {renderedVideo.filename} (720×1280 · 30FPS · Có Nhạc 128 BPM &amp; SFX)
+                </h4>
+                <p className="max-w-xl text-xs text-slate-300">
+                  Video đã tự động lồng chuyển động Zoom/Pan, Thanh máu mục tiêu, Số sát thương chí mạng, Phụ đề 4 cảnh Tiếng Việt và Màn hình chốt CTA. Bạn có thể up trực tiếp lên TikTok Ads / Facebook Reels!
+                </p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    triggerBlobDownload(
+                      renderedVideo.blob,
+                      renderedVideo.filename
+                    )
+                  }
+                  className="mt-1 inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-black text-slate-950 hover:bg-emerald-400"
+                >
+                  <Download className="h-4 w-4" />
+                  Tải Lại File Video (.{renderedVideo.ext.toUpperCase()})
+                </button>
+              </div>
+              <video
+                src={renderedVideo.objectUrl}
+                controls
+                autoPlay
+                loop
+                muted
+                playsInline
+                className="max-h-72 w-auto rounded-xl border border-slate-700 shadow-2xl"
+              />
+            </div>
+          )}
 
           {/* 3 BIẾN THỂ HOOK 3 GIÂY ĐẦU (A / B / C TEST) */}
           <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3">

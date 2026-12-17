@@ -409,12 +409,14 @@ export async function generateRealCreativeImage(params: {
 
   const stamp = `${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`;
 
-  // 1. Google Gemini Nano Banana (nếu người dùng đã nhập GEMINI_API_KEY)
+  // 1. Google Gemini Image (Tương thích cả Nano Banana lẫn Gemini 2.0 Flash Image / Imagen 3 trên mọi Key AI Studio!)
   const settings = await loadAISettings();
   if (settings.geminiApiKey) {
+    const ai = new GoogleGenAI({ apiKey: settings.geminiApiKey });
+    const imgModel = settings.geminiImageModel || "gemini-nano-banana-2.1";
+
+    // 1A. Thử Interactions API (Nano Banana)
     try {
-      const ai = new GoogleGenAI({ apiKey: settings.geminiApiKey });
-      const imgModel = settings.geminiImageModel || "gemini-nano-banana-2.1";
       const interaction: any = await ai.interactions.create({
         model: imgModel,
         response_modalities: ["image"],
@@ -455,8 +457,46 @@ export async function generateRealCreativeImage(params: {
           source: `Gemini (${imgModel})`,
         };
       }
-    } catch (err) {
-      console.warn("Nano Banana fallback sang FLUX.1-schnell:", err);
+    } catch {
+      // Thử tiếp chuẩn generateContent Image của Google AI Studio Free Tier
+    }
+
+    // 1B. Thử chuẩn Gemini Flash Image Generation miễn phí trên Google AI Studio
+    for (const flashImgModel of [
+      "gemini-2.0-flash-exp-image-generation",
+      "gemini-2.5-flash-image-preview",
+    ]) {
+      try {
+        const resp: any = await ai.models.generateContent({
+          model: flashImgModel,
+          contents: `Generate a high-resolution mobile game marketing image (${aspectRatio} aspect ratio): ${imagePrompt}`,
+          config: {
+            responseModalities: ["TEXT", "IMAGE"],
+          } as any,
+        });
+        const parts = resp?.candidates?.[0]?.content?.parts || [];
+        for (const p of parts) {
+          if (p?.inlineData?.data) {
+            const mime = p.inlineData.mimeType || "image/png";
+            const ext = mime.includes("png") ? "png" : "jpg";
+            const filename = `gemini-img-${stamp}.${ext}`;
+            const savedUrl = await persistGeneratedImage({
+              buffer: Buffer.from(p.inlineData.data, "base64"),
+              mimeType: mime,
+              filename,
+            });
+            return {
+              imageUrl: savedUrl,
+              imageType,
+              imagePrompt,
+              aspectRatio,
+              source: `Gemini AI Studio (${flashImgModel})`,
+            };
+          }
+        }
+      } catch {
+        // Thử tiếp FLUX.1-schnell
+      }
     }
   }
 

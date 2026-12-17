@@ -168,24 +168,25 @@ export async function POST(req: Request) {
       );
     }
 
-    // 2A. Lưu một ảnh DataURL (ví dụ ảnh đã nén ở trình duyệt) thẳng vào Kho Ảnh Thật Game
+    // 2A. Lưu một ảnh DataURL (ví dụ ảnh đã nén ở trình duyệt) thẳng vào Kho Ảnh Thật Game (dùng indexOf tránh tràn stack)
     if (body.action === "save_data_url" && typeof body.dataUrl === "string") {
-      const match = body.dataUrl.match(
-        /^data:image\/(png|jpeg|webp);base64,(.+)$/
-      );
-      if (!match) {
+      const markerIdx = body.dataUrl.indexOf(";base64,");
+      const headerPart = markerIdx > 0 ? body.dataUrl.slice(0, markerIdx) : "";
+      const subtypeMatch = headerPart.match(/^data:image\/(png|jpeg|webp)$/);
+      if (!subtypeMatch || markerIdx < 0) {
         return NextResponse.json(
           { error: "Định dạng ảnh DataURL không hợp lệ." },
           { status: 400 }
         );
       }
-      const subtype = match[1];
+      const subtype = subtypeMatch[1];
+      const b64Payload = body.dataUrl.slice(markerIdx + 8);
       const ext = subtype === "jpeg" ? "jpg" : subtype;
       const filename = `game-real-${Date.now()}-${Math.floor(
         Math.random() * 9000 + 1000
       )}.${ext}`;
       const imageUrl = await persistGeneratedImage({
-        buffer: Buffer.from(match[2], "base64"),
+        buffer: Buffer.from(b64Payload, "base64"),
         mimeType: `image/${subtype}`,
         filename,
       });
