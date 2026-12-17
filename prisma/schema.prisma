@@ -1,0 +1,154 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Project {
+  id             String            @id @default(cuid())
+  slug           String            @unique
+  name           String
+  industry       String
+  campaignName   String
+  status         String            @default("RUNNING") // RUNNING | AT_RISK
+  riskReason     String?
+  progress       Int               @default(0)
+  healthScore    Int               @default(80)
+  brief          String
+  targetAudience String
+  keyMessage     String
+  budget         String
+  timeline       String
+  dataSource     String            @default("DEMO") // DEMO | CLEAN_EMPTY | CSV_IMPORT | META_API | TIKTOK_API | GOOGLE_SHEET
+  iosStoreUrl    String?
+  androidStoreUrl String?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  agents         Agent[]
+  tasks          KanbanTask[]
+  metrics        AnalyticsMetric[]
+  competitors    CompetitorGame[]
+  documents      GameDocument[]
+  adConnections  AdConnection[]
+}
+
+model AdConnection {
+  id           String   @id @default(cuid())
+  projectId    String
+  platform     String   // META | TIKTOK | GOOGLE_SHEET | WEBHOOK
+  accountId    String   @default("") // act_123... hoặc advertiser_id
+  accessToken  String   @default("")
+  syncUrl      String   @default("") // Link Google Sheet CSV hoặc n8n/Make Webhook
+  status       String   @default("DISCONNECTED") // CONNECTED | DISCONNECTED | ERROR
+  lastSyncedAt String?
+  lastSyncNote String?
+  updatedAt    DateTime @updatedAt
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, platform])
+}
+
+model GameDocument {
+  id            String   @id @default(cuid())
+  projectId     String
+  fileName      String
+  fileType      String   // pdf | docx | txt | md | csv | image
+  fileSize      Int      @default(0)
+  fileUrl       String
+  extractedText String   // Nội dung văn bản trích xuất từ tài liệu
+  aiSummary     String   // Bản phân tích USP, Tệp game thủ, Monetization & 5 Góc Hook 3s từ AI
+  suggestedHooks String? // JSON mảng các ý tưởng Hook / thẻ việc rút ra từ tài liệu
+  createdAt     DateTime @default(now())
+  project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+model Agent {
+  id               String       @id @default(cuid())
+  projectId        String
+  code             String
+  name             String
+  role             String
+  zone             String
+  zoneName         String
+  avatarColor      String
+  status           String       @default("IDLE")
+  statusDetail     String       @default("Đang giải lao tại khu Arcade & Coffee Lounge")
+  creditsUsed      Int          @default(0)
+  autopilotEnabled Boolean      @default(false)
+  sortOrder        Int          @default(0)
+  project          Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  tasks            KanbanTask[]
+
+  @@unique([projectId, code])
+}
+
+model KanbanTask {
+  id           String   @id @default(cuid())
+  projectId    String
+  assigneeId   String?
+  title        String
+  description  String
+  contentDraft String?
+  imageUrl     String?  // Đường dẫn ảnh thật (/generated/... hoặc URL Store Screenshot thật)
+  imageType    String?  // PLAYABLE_ENDCARD | HOOK_KEYFRAME | ASO_SCREENSHOT | COMPETITOR_REF
+  imagePrompt  String?  // Prompt tiếng Anh hoặc nguồn ảnh thật
+  column       String   @default("IDEA")
+  channel      String   @default("TikTok Game Ads")
+  priority     String   @default("MEDIUM")
+  qaScore      Int?
+  qaNote       String?
+  creditsCost  Int      @default(15)
+  scheduledAt  String?
+  sortOrder    Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  assignee     Agent?   @relation(fields: [assigneeId], references: [id], onDelete: SetNull)
+}
+
+model CompetitorGame {
+  id              String   @id @default(cuid())
+  projectId       String
+  store           String   // "App Store" | "Steam"
+  externalId      String
+  title           String
+  developer       String
+  iconUrl         String
+  headerUrl       String?
+  screenshotsJson String   // JSON array of real gameplay screenshot URLs
+  rating          Float    @default(4.7)
+  ratingCount     Int      @default(1200)
+  genre           String
+  price           String   @default("Free")
+  storeUrl        String
+  aiAnalysis      String   // Phân tích góc Hook / ASO & điểm yếu đối thủ để khai thác
+  createdAt       DateTime @default(now())
+  project         Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+model AnalyticsMetric {
+  id         String  @id @default(cuid())
+  projectId  String
+  dateLabel  String
+  dayOrder   Int
+  channel    String
+  reach      Int
+  engagement Int
+  views      Int
+  er         Float
+  spend      Float   @default(0) // Chi tiêu quảng cáo thực tế ($)
+  cpi        Float   @default(0) // Chi phí trên mỗi lượt cài đặt ($)
+  isRealData Boolean @default(false)
+  project    Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, dayOrder, channel])
+}
+
+model AppSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}

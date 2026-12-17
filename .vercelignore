@@ -1,0 +1,11 @@
+node_modules
+.next
+out
+*.tsbuildinfo
+prisma/*.db
+prisma/*.db-journal
+prisma/ai-settings.json
+public/uploads/*
+.env
+.env.*
+!.env.example
