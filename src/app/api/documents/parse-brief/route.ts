@@ -4,26 +4,39 @@ import {
   extractDocumentText,
 } from "@/lib/document-analyzer";
 
+export const maxDuration = 60;
+
 export async function POST(req: Request) {
   try {
     const formData = await req.formData();
     const file = formData.get("file") as File | null;
-    if (!file) {
+    const clientExtractedText = String(
+      formData.get("clientExtractedText") || ""
+    ).trim();
+    const clientFileName = String(formData.get("clientFileName") || "").trim();
+
+    if (!file && !clientExtractedText) {
       return NextResponse.json(
         { error: "Chưa chọn file tài liệu." },
         { status: 400 }
       );
     }
 
-    const bytes = Buffer.from(await file.arrayBuffer());
-    const { extractedText } = await extractDocumentText({
-      buffer: bytes,
-      fileName: file.name,
-      mimeType: file.type || "",
-    });
+    let fileName = clientFileName || file?.name || "Tai-lieu-Game.pdf";
+    let extractedText = clientExtractedText;
+
+    if (file && !extractedText) {
+      const bytes = Buffer.from(await file.arrayBuffer());
+      const parsed = await extractDocumentText({
+        buffer: bytes,
+        fileName: file.name,
+        mimeType: file.type || "",
+      });
+      extractedText = parsed.extractedText;
+    }
 
     const analysis = await analyzeGameDocumentWithAI({
-      fileName: file.name,
+      fileName,
       extractedText,
     });
 

@@ -30,17 +30,61 @@ export async function extractDocumentText(params: {
 }): Promise<{ fileType: string; extractedText: string }> {
   const ext = path.extname(params.fileName).toLowerCase();
 
+  if (ext === ".doc") {
+    throw new Error(
+      "Định dạng Word cũ (.doc 97-2003) không hỗ trợ đọc tự động. Vui lòng lưu sang .DOCX hoặc .PDF rồi tải lại."
+    );
+  }
+
   // 1. PDF (.pdf)
   if (ext === ".pdf" || params.mimeType === "application/pdf") {
-    const res = await extractText(new Uint8Array(params.buffer), {
-      mergePages: true,
-    });
-    const txt = Array.isArray(res.text)
-      ? res.text.join("\n")
-      : String(res.text || "");
+    let txt = "";
+    try {
+      const res = await extractText(new Uint8Array(params.buffer), {
+        mergePages: true,
+      });
+      txt = (
+        Array.isArray(res.text) ? res.text.join("\n") : String(res.text || "")
+      ).trim();
+    } catch (e) {
+      console.warn("unpdf text extract warning:", e);
+    }
+
+    // Nếu PDF là bản scan / slide xuất dạng ảnh (< 30 ký tự chữ) và đã có Gemini API Key -> dùng Gemini Multimodal OCR đọc thẳng PDF!
+    if (txt.length < 30 && params.buffer.byteLength <= 15 * 1024 * 1024) {
+      const settings = await loadAISettings();
+      if (settings.geminiApiKey) {
+        try {
+          const ai = new GoogleGenAI({ apiKey: settings.geminiApiKey });
+          const interaction: any = await ai.interactions.create({
+            model: settings.geminiTextModel || "gemini-4-hydrogen",
+            input: [
+              {
+                type: "text",
+                text: "Hãy đọc toàn bộ chữ, slide và hình ảnh trong tài liệu PDF sản phẩm Game này bằng tiếng Việt: liệt kê đầy đủ tên game, thể loại, cốt truyện, hệ thống nhân vật/kỹ năng, cơ chế gameplay, monetization/gói nạp và tệp người chơi.",
+              },
+              {
+                type: "document",
+                data: params.buffer.toString("base64"),
+                mime_type: "application/pdf",
+              },
+            ],
+            store: false,
+          } as any);
+          if (interaction?.output_text) {
+            txt = interaction.output_text.trim();
+          }
+        } catch (ocrErr) {
+          console.warn("Gemini PDF OCR fallback:", ocrErr);
+        }
+      }
+    }
+
     return {
       fileType: "pdf",
-      extractedText: txt.trim() || `[File PDF: ${params.fileName}]`,
+      extractedText:
+        txt ||
+        `[Tài liệu PDF dạng ảnh/scan: ${params.fileName} — File PDF này không có lớp văn bản chọn được. Bạn có thể gắn GEMINI_API_KEY trong Cài đặt AI để bật OCR đọc slide ảnh, hoặc tải bản Word (.DOCX) / dán tóm tắt vào ô Ghi chú.]`,
     };
   }
 
@@ -128,118 +172,190 @@ function parseJsonSafe(raw: string): any | null {
 }
 
 /**
- * Bộ phân tích cục bộ trích xuất dữ liệu THẬT trực tiếp từ nội dung văn bản người dùng tải lên
- * (Đảm bảo luôn rút đúng tên tính năng, nhân vật, con số, cốt truyện trong file ngay cả khi chưa gắn API Key).
+ * Quét sâu toàn bộ tài liệu GDD để rút trích từng nhóm thông tin thật (Gameplay, Nhân vật/Boss, Kinh tế/Phúc lợi, Đồ họa/Thế giới)
+ * đảm bảo báo cáo phân tích luôn bám sát nội dung thật của file ngay cả khi chưa nhập GEMINI_API_KEY.
  */
 function mineDocumentFactsLocally(
   text: string,
   fileName: string,
   fallbackGameName: string
 ): DocumentAnalysisResult {
-  const lines = text
+  const rawLines = text
     .split(/\r?\n/)
-    .map((l) => l.replace(/^[#*\-\d.)\s]+/, "").trim())
-    .filter((l) => l.length >= 6);
+    .map((l) => l.replace(/\s+/g, " ").replace(/^[#*\-\u2022\d.)\s]+/, "").trim())
+    .filter((l) => l.length >= 10 && l.length <= 320);
 
-  // Tìm tên Game từ tiêu đề đầu tiên hoặc dòng có "Tên game:" / "Game:"
+  // Loại bỏ dòng trùng lặp
+  const lines = Array.from(new Set(rawLines));
+
+  const cleanFileTitle = fileName
+    .replace(/\.[^.]+$/, "")
+    .replace(/[_\-]+/g, " ")
+    .trim();
+
   const nameLine =
-    text.match(/(?:tên\s*game|dự\s*án|project|title)\s*[:\-]\s*([^\r\n]+)/i)?.[1]?.trim() ||
-    lines[0]?.slice(0, 60) ||
-    fallbackGameName ||
-    fileName.replace(/\.[^.]+$/, "");
+    text
+      .match(
+        /(?:tên\s*game|tên\s*sản\s*phẩm|tên\s*dự\s*án|game\s*title|project\s*name|title)\s*[:\-]\s*([^\r\n]+)/i
+      )?.[1]
+      ?.trim() ||
+    (lines[0] && lines[0].length <= 55 ? lines[0] : "") ||
+    cleanFileTitle ||
+    fallbackGameName;
 
-  // Tìm thể loại Game
   const genreLine =
     text.match(/(?:thể\s*loại|genre)\s*[:\-]\s*([^\r\n]+)/i)?.[1]?.trim() ||
-    (/mmorpg|nhập vai|kiếm hiệp|tiên hiệp/i.test(text)
+    (/mmorpg|nhập vai|kiếm hiệp|tiên hiệp|tu tiên/i.test(text)
       ? "Action RPG / MMORPG 3D"
-      : /puzzle|giải đố|xếp gạch|match/i.test(text)
+      : /idle|afk|thẻ tướng|card|turn[\s-]?based|đấu tướng/i.test(text)
+      ? "Idle RPG / Đấu Tướng Chiến Thuật"
+      : /puzzle|giải đố|xếp gạch|match|merge/i.test(text)
       ? "Hybrid-Casual / Brain Puzzle"
-      : /slg|chiến thuật|xây thành/i.test(text)
-      ? "Strategy 4X / SLG"
-      : /bắn súng|shooter|fps|moba/i.test(text)
-      ? "Tactical Shooter / Action"
+      : /slg|chiến thuật|xây thành|4x|tower defense|thủ thành/i.test(text)
+      ? "Strategy / Tower Defense / SLG"
+      : /bắn súng|shooter|fps|moba|sinh tồn|battle royale/i.test(text)
+      ? "Action Shooter / MOBA"
+      : /mô phỏng|simulation|tycoon|nông trại/i.test(text)
+      ? "Simulation / Tycoon"
       : "Mobile Game");
 
-  // Trích xuất các câu/điểm nhấn gameplay thực chất (bỏ qua các dòng tiêu đề metadata như Tên game / Thể loại / Đối tượng)
-  const featureLines = lines.filter(
+  const contentLines = lines.filter(
     (l) =>
-      !/^(tên\s*game|dự\s*án|project|title|thể\s*loại|genre|khách\s*hàng|người\s*chơi|target|đối\s*tượng)\s*[:\-]/i.test(
+      !/^(tên\s*game|dự\s*án|project|title|thể\s*loại|genre|khách\s*hàng|người\s*chơi|target|đối\s*tượng|mục\s*lục|table\s*of\s*contents|trang\s*\d+)\b/i.test(
         l
       )
   );
-  const keyBullets = (featureLines.length > 0 ? featureLines : lines).slice(
-    0,
-    12
+
+  const pickMatching = (regex: RegExp, maxItems = 4): string[] =>
+    contentLines.filter((l) => regex.test(l)).slice(0, maxItems);
+
+  const gameplayBullets = pickMatching(
+    /gameplay|cơ chế|chiến đấu|combat|kỹ năng|skill|pk|pvp|pve|boss|vượt ải|phó bản|chơi|điều khiển|nâng cấp|tiến hóa|merge|match/i,
+    5
   );
-  const featureHighlights =
-    keyBullets.slice(0, 5).join("; ") || lines.slice(0, 3).join("; ");
+  const heroWorldBullets = pickMatching(
+    /nhân vật|tướng|class|môn phái|hệ phái|trang bị|vũ khí|pet|thú cưỡi|skin|ssr|cốt truyện|thế giới|đồ họa|3d|2d|chibi|anime/i,
+    4
+  );
+  const monetizeBullets = pickMatching(
+    /nạp|vip|gacha|quay|rương|giftcode|quà|tân thủ|sự kiện|event|battle pass|iap|miễn phí|cày chay|giao dịch|chợ/i,
+    4
+  );
+
+  const combinedHighlights = Array.from(
+    new Set([
+      ...gameplayBullets,
+      ...heroWorldBullets,
+      ...monetizeBullets,
+      ...contentLines.slice(0, 8),
+    ])
+  ).slice(0, 8);
 
   const audienceMatch =
-    text.match(/(?:khách\s*hàng|người\s*chơi|target|đối\s*tượng)\s*[:\-]\s*([^\r\n]+)/i)?.[1]?.trim() ||
-    "Game thủ Mobile 18 - 36 tuổi tại Việt Nam & SEA yêu thích trải nghiệm gameplay chiều sâu.";
+    text
+      .match(
+        /(?:khách\s*hàng|người\s*chơi|tệp\s*user|target\s*audience|target|đối\s*tượng)\s*[:\-]\s*([^\r\n]+)/i
+      )?.[1]
+      ?.trim() ||
+    `Game thủ ${genreLine} (18 - 35 tuổi tại VN & SEA) yêu thích trải nghiệm nhịp độ nhanh và sưu tầm tiến cấp.`;
 
-  const f1 = keyBullets[0] || "Tính năng cốt lõi đặc sắc";
-  const f2 = keyBullets[1] || f1;
-  const f3 = keyBullets[2] || f2;
+  const f1 =
+    gameplayBullets[0] ||
+    combinedHighlights[0] ||
+    `Lối chơi cốt lõi đặc trưng của ${nameLine}`;
+  const f2 =
+    heroWorldBullets[0] ||
+    combinedHighlights[1] ||
+    f1;
+  const f3 =
+    monetizeBullets[0] ||
+    combinedHighlights[2] ||
+    f2;
+  const f4 = combinedHighlights[3] || f1;
 
-  const aiSummary = `### 📊 BÁO CÁO PHÂN TÍCH TÀI LIỆU GAME: "${fileName}"
-- **Sản phẩm nhận diện:** **${nameLine}** (${genreLine})
-- **Dung lượng tri thức trích xuất:** ${text.length.toLocaleString("vi-VN")} ký tự (${lines.length} dòng thông tin)
+  const aiSummary = `### 📊 BÁO CÁO PHÂN TÍCH TÀI LIỆU GDD: "${fileName}"
+- **Sản phẩm nhận diện:** **${nameLine}** · Thể loại: **${genreLine}**
+- **Khối lượng dữ liệu đã đọc:** ${text.length.toLocaleString(
+    "vi-VN"
+  )} ký tự (${rawLines.length.toLocaleString("vi-VN")} dòng nội dung trích xuất)
 
-#### 1. Điểm Nhấn Gameplay & USP Cốt Lõi Rút Từ Tài Liệu
-${keyBullets
-  .slice(0, 5)
+#### 1. USP & Cơ Chế Gameplay Đắt Giá Nhất Trong Tài Liệu
+${combinedHighlights
+  .slice(0, 6)
   .map((b) => `- ${b}`)
   .join("\n")}
 
-#### 2. Chân Dung Tệp Game Thủ & Động Lực Chuyển Đổi
-- **Tệp mục tiêu:** ${audienceMatch}
-- **Điểm chạm chuyển đổi (Install Triggers):** Đưa trực tiếp các tính năng nổi bật trong tài liệu (*"${f1.slice(0, 75)}"*) lên ngay 3 giây đầu của Video Ads để thu hút đúng tệp người chơi thật, giảm tỷ lệ thoát sau cài đặt.
+#### 2. Hệ Thống Nhân Vật, Phúc Lợi & Động Lực Giữ Chân Người Chơi
+${(heroWorldBullets.length + monetizeBullets.length > 0
+  ? [...heroWorldBullets.slice(0, 2), ...monetizeBullets.slice(0, 2)]
+  : combinedHighlights.slice(0, 3)
+)
+  .map((b) => `- ${b}`)
+  .join("\n")}
+- **Tệp game thủ mục tiêu:** ${audienceMatch}
 
-#### 3. Đề Xuất 4 Góc Hook Quảng Cáo 3 Giây Từ Tài Liệu Của Bạn
-1. **Hook Trình Diễn Cơ Chế Thật:** Quay cận cảnh 60fps tính năng *"${f1.slice(0, 70)}"* kèm hiệu ứng âm thanh nổi.
-2. **Hook Thử Thách / So Sánh Cấp Độ:** Đối chiếu Lv.1 vs Lv.99 xoay quanh *"${f2.slice(0, 70)}"*.
-3. **Hook Phúc Lợi & Sự Kiện Mở Bán:** Khai thác ưu đãi tân thủ / điểm nhấn *"${f3.slice(0, 70)}"* kèm CTA tải game nhận quà.
-4. **Playable Endcard Tương Tác:** Cho người xem chạm thử 1 thao tác quyết định trước khi dẫn về App Store / Google Play.`;
+#### 3. Đề Xuất 5 Góc Hook Quảng Cáo 3 Giây Bám Sát Tài Liệu Của Bạn
+1. **Hook Gameplay Thật 60fps (0–3s):** Đưa thẳng phân cảnh *"${f1.slice(
+    0,
+    85
+  )}"* lên 3 giây đầu kèm SFX dồn dập.
+2. **Hook Nhân Vật / Tiến Hóa Cấp Độ:** So sánh Lv.1 vs Lv.99 xoay quanh *"${f2.slice(
+    0,
+    85
+  )}"*.
+3. **Hook Phúc Lợi / Đập Rương Mở Bán:** Khai thác trực tiếp *"${f3.slice(
+    0,
+    85
+  )}"* kèm mã Giftcode Tân Thủ nổi bật.
+4. **Hook UGC Streamer / Handcam Trải Nghiệm:** Quay tay thật chơi thử tính năng *"${f4.slice(
+    0,
+    85
+  )}"* tạo độ tin cậy tự nhiên.
+5. **Playable Endcard Tương Tác 9:16:** Cho người xem chạm chọn 1 quyết định chiến đấu trước khi chuyển sang App Store / Google Play.`;
 
   const suggestedTasks: SuggestedDocTask[] = [
     {
-      title: `Kịch bản 3 Hook 3s khai thác "${f1.slice(0, 52)}" — ${nameLine}`,
-      description: `Dựa trên tài liệu ${fileName}: Viết kịch bản TikTok/Reels tập trung vào "${f1}".`,
+      title: `Kịch bản 3 Hook 3s khai thác "${f1.slice(0, 48)}" — ${nameLine}`,
+      description: `Rút từ tài liệu ${fileName}: Viết 3 biến thể kịch bản TikTok/Reels xoay quanh "${f1}".`,
       channel: "TikTok Game Ads",
       agentCode: "copywriter",
     },
     {
-      title: `Dựng Video Gameplay 9:16 trình diễn "${f2.slice(0, 50)}"`,
-      description: `Bắt cảnh gameplay thực tế từ tính năng trong tài liệu: ${f2}.`,
+      title: `Dựng Video Gameplay 9:16 trình diễn "${f2.slice(0, 48)}"`,
+      description: `Quay dựng 60fps cảnh thực tế từ tài liệu: "${f2}" kèm hiệu ứng SFX & thanh máu UI.`,
       channel: "Meta Reels",
       agentCode: "video",
     },
     {
       title: `Thiết kế Key Art & Playable Endcard — ${nameLine}`,
-      description: `Thiết kế Banner & màn hình tương tác cuối video dựa trên USP: ${f3}.`,
+      description: `Thiết kế Banner 9:16 & màn hình tương tác cuối video nhấn mạnh: "${f3}".`,
       channel: "Google UAC",
       agentCode: "designer",
     },
     {
-      title: `Tối ưu Bộ Từ Khóa & Mô Tả ASO Store từ GDD (${nameLine})`,
-      description: `Chuyển hóa các điểm nhấn trong ${fileName} thành bộ 5 Screenshot & mô tả App Store/Google Play.`,
+      title: `Tối ưu Bộ Từ Khóa & 5 Screenshot ASO Store (${nameLine})`,
+      description: `Chuyển hóa các USP trong ${fileName} thành tiêu đề 30 ký tự & bộ ảnh Store chuyển đổi cao.`,
       channel: "App Store / Play",
       agentCode: "seo",
+    },
+    {
+      title: `Kịch bản Livestream KOL trải nghiệm "${f4.slice(0, 46)}"`,
+      description: `Brief cho Gaming Streamer test trực tiếp tính năng "${f4}" và phát Giftcode mở bán.`,
+      channel: "YouTube / Streamer",
+      agentCode: "kol",
     },
   ];
 
   return {
     detectedGameName: nameLine.slice(0, 65),
     detectedGenre: genreLine,
-    coreGameplay: featureHighlights.slice(0, 350),
+    coreGameplay: combinedHighlights.slice(0, 4).join("; ").slice(0, 380),
     targetAudience: audienceMatch,
-    keyMessage: `Khám phá ngay ${nameLine.slice(0, 40)} — ${f1.slice(0, 75)}!`,
+    keyMessage: `Trải nghiệm ${nameLine.slice(0, 36)} — ${f1.slice(0, 80)}!`,
     kpiSuggestion: "CPI < $0.65 · CTR Hook 3s > 4.5% · D7 ROAS > 42%",
     aiSummary,
     suggestedTasks,
-    providerUsed: "Document Intelligence Engine",
+    providerUsed: "GDD Deep Fact Analyzer",
   };
 }
 
@@ -248,7 +364,7 @@ export async function analyzeGameDocumentWithAI(params: {
   extractedText: string;
   currentGameName?: string;
 }): Promise<DocumentAnalysisResult> {
-  const snippet = params.extractedText.slice(0, 15000);
+  const snippet = params.extractedText.slice(0, 18000);
 
   try {
     const llm = await callRealLLM({
@@ -317,7 +433,7 @@ Hãy phân tích và trả về JSON thuần (không bọc \`\`\`json) theo đú
       };
     }
   } catch (err) {
-    console.warn("LLM document analysis fallback sang Local Fact Miner:", err);
+    console.warn("LLM document analysis fallback sang GDD Deep Fact Analyzer:", err);
   }
 
   return mineDocumentFactsLocally(

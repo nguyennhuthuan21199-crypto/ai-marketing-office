@@ -15,6 +15,12 @@ export async function POST(req: Request) {
     const formData = await req.formData();
     const projectId = String(formData.get("projectId") || "").trim();
     const file = formData.get("file") as File | null;
+    const clientExtractedText = String(
+      formData.get("clientExtractedText") || ""
+    ).trim();
+    const clientFileName = String(formData.get("clientFileName") || "").trim();
+    const clientFileSize = Number(formData.get("clientFileSize") || 0);
+    const clientFileType = String(formData.get("clientFileType") || "").trim();
     const pastedText = String(formData.get("pastedText") || "").trim();
     const docTitle = String(formData.get("docTitle") || "").trim();
     const autoUpdateBrief = formData.get("autoUpdateBrief") === "true";
@@ -27,9 +33,12 @@ export async function POST(req: Request) {
       );
     }
 
-    if (!file && !pastedText) {
+    if (!file && !clientExtractedText && !pastedText) {
       return NextResponse.json(
-        { error: "Vui lòng chọn file tài liệu (.PDF, .DOCX, .MD, .TXT, .CSV, Ảnh) hoặc dán nội dung tài liệu." },
+        {
+          error:
+            "Vui lòng chọn file tài liệu (.PDF, .DOCX, .MD, .TXT, .CSV, Ảnh) hoặc dán nội dung tài liệu.",
+        },
         { status: 400 }
       );
     }
@@ -46,15 +55,15 @@ export async function POST(req: Request) {
       );
     }
 
-    let fileName = docTitle || "Tai-lieu-GDD-Game.md";
-    let fileType = "md";
-    let fileSize = 0;
+    let fileName = clientFileName || docTitle || "Tai-lieu-GDD-Game.md";
+    let fileType = clientFileType || "md";
+    let fileSize = clientFileSize || 0;
     let fileUrl = "#cloud-db";
     let extractedText = "";
 
     if (file) {
-      fileName = file.name;
-      fileSize = file.size;
+      fileName = clientFileName || file.name;
+      fileSize = clientFileSize || file.size;
       const bytes = Buffer.from(await file.arrayBuffer());
 
       if (!process.env.VERCEL) {
@@ -72,11 +81,16 @@ export async function POST(req: Request) {
 
       const parsed = await extractDocumentText({
         buffer: bytes,
-        fileName: file.name,
+        fileName,
         mimeType: file.type || "",
       });
       fileType = parsed.fileType;
       extractedText = parsed.extractedText;
+    } else if (clientExtractedText) {
+      extractedText = clientExtractedText;
+      if (!fileSize) {
+        fileSize = Buffer.byteLength(clientExtractedText, "utf8");
+      }
     } else {
       const buf = Buffer.from(pastedText, "utf8");
       fileSize = buf.byteLength;
@@ -94,11 +108,10 @@ export async function POST(req: Request) {
       extractedText = pastedText;
     }
 
-    if (pastedText && file) {
+    if (pastedText && (file || clientExtractedText)) {
       extractedText = `${extractedText}\n\n[Ghi chú bổ sung]:\n${pastedText}`;
     }
 
-    // Gọi AI đọc & phân tích sâu tài liệu Game
     const analysis = await analyzeGameDocumentWithAI({
       fileName,
       extractedText,
@@ -118,7 +131,6 @@ export async function POST(req: Request) {
       },
     });
 
-    // Nếu người dùng tích chọn cập nhật Brief chiến lược từ tài liệu vừa đọc
     if (autoUpdateBrief) {
       await prisma.project.update({
         where: { id: projectId },
@@ -130,7 +142,6 @@ export async function POST(req: Request) {
       });
     }
 
-    // Nếu người dùng tích chọn tự động đẻ thẻ việc Kanban từ tài liệu vừa tải lên
     if (autoSpawnTasks && analysis.suggestedTasks.length > 0) {
       for (const st of analysis.suggestedTasks.slice(0, 5)) {
         const agent =
@@ -156,7 +167,6 @@ export async function POST(req: Request) {
       }
     }
 
-    // Cập nhật trạng thái CMO Agent vừa đọc xong tài liệu
     const cmo = projectRecord.agents.find((a) => a.code === "cmo");
     if (cmo) {
       await prisma.agent.update({

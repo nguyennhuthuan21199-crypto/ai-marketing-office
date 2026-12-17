@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { FileUp, Gamepad2, Rocket, X } from "lucide-react";
+import { prepareDocumentForUpload } from "@/lib/client-doc-preprocessor";
 
 interface LaunchGameBriefModalProps {
   open: boolean;
@@ -41,6 +42,7 @@ export function LaunchGameBriefModal({
   const [budget, setBudget] = useState("$35,000 / tháng");
   const [parsingFile, setParsingFile] = useState(false);
   const [parsedDocNotice, setParsedDocNotice] = useState<string | null>(null);
+  const [parsedDocError, setParsedDocError] = useState<string | null>(null);
 
   if (!open) return null;
 
@@ -101,24 +103,52 @@ export function LaunchGameBriefModal({
               </span>
               <input
                 type="file"
-                accept=".pdf,.docx,.txt,.md,.csv"
+                accept=".pdf,.docx,.txt,.md,.csv,.json,.png,.jpg,.jpeg,.webp"
                 className="hidden"
+                disabled={parsingFile}
                 onChange={async (e) => {
                   const f = e.target.files?.[0];
+                  e.target.value = "";
                   if (!f) return;
                   setParsingFile(true);
                   setParsedDocNotice(null);
+                  setParsedDocError(null);
                   try {
+                    const prepared = await prepareDocumentForUpload(f);
                     const fd = new FormData();
-                    fd.append("file", f);
+                    fd.append("clientFileName", prepared.clientFileName);
+                    if (prepared.uploadFile) {
+                      fd.append("file", prepared.uploadFile);
+                    }
+                    if (prepared.clientExtractedText) {
+                      fd.append(
+                        "clientExtractedText",
+                        prepared.clientExtractedText
+                      );
+                    }
                     const r = await fetch("/api/documents/parse-brief", {
                       method: "POST",
                       body: fd,
                     });
-                    const d = await r.json();
-                    if (r.ok && d.analysis) {
+                    const rawBody = await r.text();
+                    let d: any = {};
+                    try {
+                      d = JSON.parse(rawBody);
+                    } catch {
+                      throw new Error(
+                        `Không thể gửi file (HTTP ${r.status}). Vui lòng thử lại.`
+                      );
+                    }
+                    if (!r.ok) {
+                      throw new Error(
+                        d?.error || `Lỗi đọc tài liệu (HTTP ${r.status})`
+                      );
+                    }
+                    if (d.analysis) {
                       if (d.analysis.detectedGameName)
                         setGameName(d.analysis.detectedGameName);
+                      if (d.analysis.detectedGenre)
+                        setGenre(d.analysis.detectedGenre);
                       if (d.analysis.coreGameplay)
                         setCoreGameplay(d.analysis.coreGameplay);
                       if (d.analysis.targetAudience)
@@ -126,9 +156,17 @@ export function LaunchGameBriefModal({
                       if (d.analysis.kpiSuggestion)
                         setKpiGoal(d.analysis.kpiSuggestion);
                       setParsedDocNotice(
-                        `✓ Đã đọc ${d.extractedLength} ký tự từ "${f.name}" và tự động điền Brief!`
+                        `✓ Đã đọc ${Number(
+                          d.extractedLength || 0
+                        ).toLocaleString("vi-VN")} ký tự từ "${
+                          f.name
+                        }" và tự động điền Brief!`
                       );
                     }
+                  } catch (err: any) {
+                    setParsedDocError(
+                      err?.message || "Không thể đọc file tài liệu này."
+                    );
                   } finally {
                     setParsingFile(false);
                   }
@@ -138,6 +176,11 @@ export function LaunchGameBriefModal({
             {parsedDocNotice && (
               <p className="mt-1.5 text-[11px] font-semibold text-emerald-700">
                 {parsedDocNotice}
+              </p>
+            )}
+            {parsedDocError && (
+              <p className="mt-1.5 text-[11px] font-semibold text-rose-600">
+                ❌ {parsedDocError}
               </p>
             )}
           </div>

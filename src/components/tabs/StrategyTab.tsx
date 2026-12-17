@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { GameDocumentDTO, ProjectDTO } from "@/types/office";
 import { copyToClipboard } from "@/lib/export-utils";
+import { prepareDocumentForUpload } from "@/lib/client-doc-preprocessor";
 
 interface StrategyTabProps {
   project: ProjectDTO;
@@ -41,6 +42,10 @@ export function StrategyTab({
   const [autoUpdateBrief, setAutoUpdateBrief] = useState(true);
   const [autoSpawnTasks, setAutoSpawnTasks] = useState(true);
   const [analyzingDoc, setAnalyzingDoc] = useState(false);
+  const [uploadFeedback, setUploadFeedback] = useState<{
+    type: "info" | "success" | "error";
+    message: string;
+  } | null>(null);
   const [spawningDocId, setSpawningDocId] = useState<string | null>(null);
   const [copiedDocId, setCopiedDocId] = useState<string | null>(null);
   const [expandedRawId, setExpandedRawId] = useState<string | null>(null);
@@ -68,19 +73,54 @@ export function StrategyTab({
     setTimeline(project.timeline);
   }, [project]);
 
-  const handleUploadAndAnalyze = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedFile && !pastedText.trim()) {
+  const runDocumentAnalysis = async (fileOverride?: File | null) => {
+    const targetFile =
+      fileOverride !== undefined ? fileOverride : selectedFile;
+    if (!targetFile && !pastedText.trim()) {
+      setUploadFeedback({
+        type: "error",
+        message:
+          "Vui lòng chọn file tài liệu (.PDF, .DOCX, .TXT, .MD, .CSV, Ảnh) hoặc dán nội dung GDD.",
+      });
       onShowToast("Vui lòng chọn file tài liệu hoặc dán nội dung GDD/Mô tả Game.");
       return;
     }
 
     setAnalyzingDoc(true);
+    setUploadFeedback({
+      type: "info",
+      message:
+        targetFile && targetFile.size > 3.2 * 1024 * 1024
+          ? `📄 Đang bóc tách nhanh văn bản từ file lớn "${targetFile.name}" (${(
+              targetFile.size /
+              (1024 * 1024)
+            ).toFixed(1)} MB) ngay trên trình duyệt...`
+          : `🧠 AI đang tự động đọc & phân tích "${targetFile?.name || "tài liệu"}"...`,
+    });
     onShowToast("🧠 AI đang đọc tài liệu & phân tích cơ chế Game của bạn...");
     try {
       const fd = new FormData();
       fd.append("projectId", project.id);
-      if (selectedFile) fd.append("file", selectedFile);
+
+      if (targetFile) {
+        const prepared = await prepareDocumentForUpload(targetFile);
+        fd.append("clientFileName", prepared.clientFileName);
+        fd.append("clientFileSize", String(prepared.clientFileSize));
+        fd.append("clientFileType", prepared.clientFileType);
+        if (prepared.uploadFile) {
+          fd.append("file", prepared.uploadFile);
+        }
+        if (prepared.clientExtractedText) {
+          fd.append("clientExtractedText", prepared.clientExtractedText);
+          setUploadFeedback({
+            type: "info",
+            message: `🧠 Đã bóc tách ${prepared.clientExtractedText.length.toLocaleString(
+              "vi-VN"
+            )} ký tự từ "${prepared.clientFileName}" — AI đang lập chiến lược & tạo thẻ việc...`,
+          });
+        }
+      }
+
       if (pastedText.trim()) fd.append("pastedText", pastedText.trim());
       if (docTitle.trim()) fd.append("docTitle", docTitle.trim());
       fd.append("autoUpdateBrief", String(autoUpdateBrief));
@@ -90,9 +130,19 @@ export function StrategyTab({
         method: "POST",
         body: fd,
       });
-      const data = await res.json();
+      const rawBody = await res.text();
+      let data: any = {};
+      try {
+        data = JSON.parse(rawBody);
+      } catch {
+        throw new Error(
+          `Máy chủ từ chối gói tải lên (HTTP ${res.status}). Hãy thử lại hoặc dán văn bản vào ô Ghi chú.`
+        );
+      }
       if (!res.ok) {
-        throw new Error(data.error || "Lỗi phân tích tài liệu");
+        throw new Error(
+          data.error || `Lỗi phân tích tài liệu (HTTP ${res.status})`
+        );
       }
 
       if (data.project) {
@@ -101,16 +151,23 @@ export function StrategyTab({
       setSelectedFile(null);
       setPastedText("");
       setDocTitle("");
-      onShowToast(
-        autoSpawnTasks
-          ? "✅ Đã phân tích tài liệu Game, cập nhật Kho Tri Thức & tự tạo thẻ việc mới trên Kanban!"
-          : "✅ Đã phân tích tài liệu Game & nạp vào Kho Tri Thức cho 14 AI Agents!"
-      );
+      const successMsg = autoSpawnTasks
+        ? `✅ Đã phân tích "${data.document?.fileName || "tài liệu"}", cập nhật Kho Tri Thức & tự tạo thẻ việc mới trên Kanban!`
+        : `✅ Đã phân tích "${data.document?.fileName || "tài liệu"}" & nạp vào Kho Tri Thức cho 14 AI Agents!`;
+      setUploadFeedback({ type: "success", message: successMsg });
+      onShowToast(successMsg);
     } catch (err: any) {
-      onShowToast(err?.message || "Không thể đọc tài liệu.");
+      const msg = err?.message || "Không thể đọc tài liệu.";
+      setUploadFeedback({ type: "error", message: `❌ ${msg}` });
+      onShowToast(msg);
     } finally {
       setAnalyzingDoc(false);
     }
+  };
+
+  const handleUploadAndAnalyze = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await runDocumentAnalysis();
   };
 
   const handleSpawnTasksFromDoc = async (docId: string) => {
@@ -217,12 +274,30 @@ export function StrategyTab({
               type="file"
               accept=".pdf,.docx,.txt,.md,.csv,.json,.png,.jpg,.jpeg,.webp"
               className="hidden"
+              disabled={analyzingDoc}
               onChange={(e) => {
                 const f = e.target.files?.[0] || null;
+                e.target.value = "";
+                if (!f) return;
                 setSelectedFile(f);
+                void runDocumentAnalysis(f);
               }}
             />
           </label>
+
+          {uploadFeedback && (
+            <div
+              className={`rounded-xl border px-4 py-3 text-xs font-semibold ${
+                uploadFeedback.type === "error"
+                  ? "border-rose-200 bg-rose-50 text-rose-700"
+                  : uploadFeedback.type === "success"
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                  : "border-indigo-200 bg-indigo-50 text-indigo-800"
+              }`}
+            >
+              {uploadFeedback.message}
+            </div>
+          )}
 
           {/* Optional Paste Text Area */}
           {showPasteBox && (

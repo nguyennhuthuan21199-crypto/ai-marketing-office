@@ -207,6 +207,7 @@ export async function callRealLLM(params: {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        model: "openai-fast",
         messages: [
           { role: "system", content: params.systemPrompt },
           { role: "user", content: params.userPrompt },
@@ -214,7 +215,7 @@ export async function callRealLLM(params: {
         seed: Math.floor(Math.random() * 100000),
         jsonMode: Boolean(params.jsonSchema),
       }),
-      signal: AbortSignal.timeout(24000),
+      signal: AbortSignal.timeout(12000),
     });
 
     if (res.ok) {
