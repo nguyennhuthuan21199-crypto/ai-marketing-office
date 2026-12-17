@@ -20,6 +20,7 @@ import {
 import { downloadCleanRealImage } from "../QuickCreativeBar";
 
 type LayoutTemplate =
+  | "BOTTOM_CLEAN"
   | "VIRAL_HOOK"
   | "PLAYABLE_BOSS"
   | "GIFTCODE_EVENT"
@@ -129,44 +130,112 @@ export function CreativeStudioTab({
     Array<{ name: string; url: string }>
   >([]);
 
-  // Bước 2: Đóng chữ Tiếng Việt & UI Quảng cáo lên Canvas độ phân giải thực
-  const [template, setTemplate] = useState<LayoutTemplate>("VIRAL_HOOK");
-  const [topTag, setTopTag] = useState("98% GAME THỦ THẤT BẠI Ở MÀN NÀY!");
+  // Bước 2: Đóng chữ Tiếng Việt & UI Quảng cáo lên Canvas độ phân giải thực (Mặc định BOTTOM_CLEAN không che mặt nhân vật!)
+  const [template, setTemplate] = useState<LayoutTemplate>("BOTTOM_CLEAN");
+  const [topTag, setTopTag] = useState("");
   const [headline, setHeadline] = useState(project.name.toUpperCase());
-  const [subtext, setSubtext] = useState("GIFTCODE: TANTHU999 · NHẬN 100 VÉ SSR");
+  const [subtext, setSubtext] = useState(
+    project.keyMessage.slice(0, 52).toUpperCase()
+  );
   const [ctaText, setCtaText] = useState("TẢI GAME MIỄN PHÍ");
   const [accentColor, setAccentColor] = useState("#ef4444");
+  const [copyVariantIdx, setCopyVariantIdx] = useState(0);
   const [attachTaskId, setAttachTaskId] = useState<string>(
     project.tasks[0]?.id || ""
   );
   const [savingToTask, setSavingToTask] = useState(false);
 
   const refreshGallery = useCallback(() => {
-    fetch("/api/ai/generate-image")
+    fetch(`/api/ai/generate-image?projectId=${encodeURIComponent(project.id)}`)
       .then((r) => r.json())
       .then((d) => {
         if (Array.isArray(d.files)) setGalleryFiles(d.files);
       })
       .catch(() => {});
-  }, []);
+  }, [project.id]);
 
   useEffect(() => {
     refreshGallery();
   }, [refreshGallery]);
 
+  const buildSmartBannerCopyVariants = useCallback(() => {
+    const cleanGame = project.name.toUpperCase();
+    const msgClean = project.keyMessage
+      .replace(/\s+/g, " ")
+      .replace(/\.+!/g, "!")
+      .trim();
+    const parts = msgClean
+      .split(/[—\-|!.]/)
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 8);
+    const offer1 = (parts[0] || "CÀY CHAY LÊN VIP · SĂN ĐỒ HIẾM")
+      .slice(0, 48)
+      .toUpperCase();
+    const offer2 = (parts[1] || "ĐĂNG NHẬP NHẬN QUÀ TÂN THỦ SSR")
+      .slice(0, 48)
+      .toUpperCase();
+
+    return [
+      {
+        tag: "SIÊU PHẨM ĐÁNG CHƠI NHẤT NĂM",
+        hl: cleanGame,
+        sub: offer1,
+        cta: "TẢI GAME MIỄN PHÍ",
+      },
+      {
+        tag: "PHÚC LỢI MỞ SERVER MỚI",
+        hl: cleanGame,
+        sub: offer2,
+        cta: "NHẬN QUÀ TÂN THỦ",
+      },
+      {
+        tag: "ĐỒ HỌA ĐỈNH CAO · CHIẾN ĐÃ TAY",
+        hl: cleanGame,
+        sub: `${offer1.slice(0, 26)} · FREE VIP`,
+        cta: "VÀO CHIẾN NGAY",
+      },
+      {
+        tag: "★ 4.9 · CỘNG ĐỒNG ĐÔNG VUI",
+        hl: cleanGame,
+        sub: offer2,
+        cta: "CHƠI THỬ NGAY",
+      },
+    ];
+  }, [project.name, project.keyMessage]);
+
   useEffect(() => {
-    setHeadline(project.name.toUpperCase());
+    const variants = buildSmartBannerCopyVariants();
+    const v0 = variants[0];
+    setTemplate("BOTTOM_CLEAN");
+    setTopTag(v0.tag);
+    setHeadline(v0.hl);
+    setSubtext(v0.sub);
+    setCtaText(v0.cta);
+    setCopyVariantIdx(0);
+
     if (initialTask && initialTask.imageUrl) {
+      window.scrollTo({ top: 0, behavior: "smooth" });
       setBgImageUrl(initialTask.imageUrl);
       setAttachTaskId(initialTask.id);
+      setPrompt(
+        initialTask.title.replace(/^\[.*?\]\s*/, "") || project.name
+      );
       return;
     }
     setAttachTaskId(project.tasks[0]?.id || "");
-    const firstWithImg = project.tasks.find((t) => t.imageUrl);
+    const firstWithImg = project.tasks.find(
+      (t) => t.imageUrl && !t.imageUrl.startsWith("/api/image-proxy")
+    );
     if (firstWithImg?.imageUrl) {
       setBgImageUrl(firstWithImg.imageUrl);
     }
-  }, [project.id, project.name, project.tasks, initialTask]);
+  }, [
+    project.id,
+    project.name,
+    project.tasks,
+    initialTask,
+    buildSmartBannerCopyVariants,
+  ]);
 
   // Vẽ trực tiếp lên HTML5 Canvas ở đúng độ phân giải chuẩn chạy Ads (1080x1920 / 1080x1080 / 1920x1080)
   const renderAdCanvas = useCallback(async () => {
@@ -218,23 +287,25 @@ export function CreativeStudioTab({
       return;
     }
 
-    // Phủ lớp Gradient trên và dưới giúp chữ Tiếng Việt đọc siêu rõ trên mọi nền ảnh
-    const topGrad = ctx.createLinearGradient(0, 0, 0, H * 0.34);
-    topGrad.addColorStop(0, "rgba(2, 6, 23, 0.88)");
-    topGrad.addColorStop(1, "rgba(2, 6, 23, 0)");
-    ctx.fillStyle = topGrad;
-    ctx.fillRect(0, 0, W, H * 0.34);
+    // Phủ lớp Gradient: ở chế độ BOTTOM_CLEAN thì không phủ đen phần đầu/mặt nhân vật!
+    if (template !== "BOTTOM_CLEAN") {
+      const topGrad = ctx.createLinearGradient(0, 0, 0, H * 0.32);
+      topGrad.addColorStop(0, "rgba(2, 6, 23, 0.85)");
+      topGrad.addColorStop(1, "rgba(2, 6, 23, 0)");
+      ctx.fillStyle = topGrad;
+      ctx.fillRect(0, 0, W, H * 0.32);
+    }
 
-    const botGrad = ctx.createLinearGradient(0, H * 0.56, 0, H);
+    const botGrad = ctx.createLinearGradient(0, H * 0.54, 0, H);
     botGrad.addColorStop(0, "rgba(2, 6, 23, 0)");
-    botGrad.addColorStop(0.65, "rgba(2, 6, 23, 0.85)");
+    botGrad.addColorStop(0.62, "rgba(2, 6, 23, 0.84)");
     botGrad.addColorStop(1, "rgba(2, 6, 23, 0.96)");
     ctx.fillStyle = botGrad;
-    ctx.fillRect(0, H * 0.56, W, H * 0.44);
+    ctx.fillRect(0, H * 0.54, W, H * 0.46);
 
     const pad = Math.round(W * 0.055);
 
-    // 1. Vẽ Top Banner tùy theo Layout
+    // 1. Vẽ Top Banner tùy theo Layout (chế độ BOTTOM_CLEAN giữ trống phần trên để không che mặt!)
     if (template === "PLAYABLE_BOSS") {
       // Thanh máu Boss Playable
       ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
@@ -274,7 +345,7 @@ export function CreativeStudioTab({
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText("★ 4.9 · TOP GAME FEATURED", pad + Math.round(W * 0.24), pad + Math.round(W * 0.036));
-    } else if (topTag.trim()) {
+    } else if (template !== "BOTTOM_CLEAN" && topTag.trim()) {
       // Băng rôn Viral Hook trên cùng
       const tagFontSize = Math.round(W * 0.042);
       ctx.font = `900 ${tagFontSize}px system-ui, -apple-system, sans-serif`;
@@ -808,18 +879,41 @@ export function CreativeStudioTab({
 
       {/* CỘT PHẢI (4 cols): ĐÓNG CHỮ TIẾNG VIỆT, GIFTCODE & XUẤT SANG KANBAN */}
       <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm xl:col-span-4">
-        <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-pink-600 text-white">
-            <Palette className="h-4 w-4" />
+        <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <div className="flex items-center gap-2">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-pink-600 text-white">
+              <Palette className="h-4 w-4" />
+            </div>
+            <div>
+              <h2 className="text-sm font-extrabold text-slate-900">
+                Bước 2: Đóng Chữ Tiếng Việt & CTA
+              </h2>
+              <p className="text-[11px] text-slate-500">
+                Chữ Vector sắc nét 100%, không bao giờ lỗi dấu
+              </p>
+            </div>
           </div>
-          <div>
-            <h2 className="text-sm font-extrabold text-slate-900">
-              Bước 2: Chèn Chữ Quảng Cáo Tiếng Việt & CTA
-            </h2>
-            <p className="text-[11px] text-slate-500">
-              Chữ Tiếng Việt kết xuất Vector sắc nét 100%, không bao giờ lỗi dấu
-            </p>
-          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              const variants = buildSmartBannerCopyVariants();
+              const nextIdx = (copyVariantIdx + 1) % variants.length;
+              const v = variants[nextIdx];
+              setCopyVariantIdx(nextIdx);
+              setTopTag(v.tag);
+              setHeadline(v.hl);
+              setSubtext(v.sub);
+              setCtaText(v.cta);
+              onShowToast(
+                `✨ AI đã đổi sang bộ chữ Quảng cáo #${nextIdx + 1} (giữ nguyên bố cục không che mặt)!`
+              );
+            }}
+            className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-gradient-to-r from-fuchsia-600 to-indigo-600 px-3 py-1.5 text-[11px] font-extrabold text-white shadow-sm hover:opacity-95"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            AI Đổi Bộ Chữ Khác
+          </button>
         </div>
 
         <div>
@@ -831,8 +925,11 @@ export function CreativeStudioTab({
             onChange={(e) => setTemplate(e.target.value as LayoutTemplate)}
             className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-900"
           >
+            <option value="BOTTOM_CLEAN">
+              ✨ Chữ Dưới Chân Ảnh — Không Che Mặt Nhân Vật (Khuyên dùng)
+            </option>
             <option value="VIRAL_HOOK">
-              🔥 Viral Hook Top Bar + Giftcode + CTA
+              🔥 Viral Hook Băng Rôn Trên + Ưu Đãi + CTA
             </option>
             <option value="PLAYABLE_BOSS">
               ⚔️ Playable Boss HP 5% + CTA Kết Liễu

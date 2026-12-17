@@ -109,6 +109,7 @@ export default function GameOffice3DCanvas({
       shadows
       dpr={[1, 2]}
       orthographic
+      gl={{ preserveDrawingBuffer: true }}
       camera={{
         position: [19, 17.5, 19],
         zoom: DEFAULT_PANORAMA_ZOOM,

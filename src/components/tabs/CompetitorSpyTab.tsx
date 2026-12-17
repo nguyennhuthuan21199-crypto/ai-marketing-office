@@ -32,11 +32,9 @@ interface CompetitorSpyTabProps {
   project: ProjectDTO;
   onSaveCompetitor: (comp: LiveCompetitorResult) => Promise<void>;
   onDeleteCompetitor: (compId: string) => Promise<void>;
-  onCreateCounterAdTask: (
-    compTitle: string,
-    referenceScreenshot: string,
-    store: string
-  ) => Promise<void>;
+  onProjectUpdated: (project: ProjectDTO) => void;
+  onJumpToOfficeShelf: () => void;
+  onShowToast: (msg: string) => void;
 }
 
 const CHANNEL_TABS: {
@@ -99,27 +97,87 @@ const QUICK_PRESETS = [
   { label: "Whiteout Survival", q: "Whiteout Survival" },
 ];
 
+function inferCompetitorSearchFromGame(project: ProjectDTO): string {
+  const txt = `${project.name} ${project.industry}`.toLowerCase();
+  if (/3q|tam quốc|danh tướng/.test(txt)) return "Tam Quốc 3Q Mobile RPG";
+  if (/kiếm hiệp|tiên hiệp|mmorpg|thiên kiếm/.test(txt))
+    return "Kiếm Hiệp MMORPG Mobile";
+  if (/puzzle|giải đố|xếp gạch|block/.test(txt)) return "Block Blast gameplay ad";
+  if (/slg|chiến thuật|xây thành/.test(txt)) return "Whiteout Survival ad";
+  if (/bắn súng|shooter|fps/.test(txt)) return "Mobile FPS Shooter gameplay ad";
+  return `${project.industry.split(/[/(]/)[0].trim()} mobile game ad`;
+}
+
 export function CompetitorSpyTab({
   project,
   onSaveCompetitor,
   onDeleteCompetitor,
-  onCreateCounterAdTask,
+  onProjectUpdated,
+  onJumpToOfficeShelf,
+  onShowToast,
 }: CompetitorSpyTabProps) {
-  const defaultQuery = project.industry.toLowerCase().includes("puzzle")
-    ? "Royal Match"
-    : "Genshin Impact";
+  const defaultQuery = inferCompetitorSearchFromGame(project);
 
   const [activeChannel, setActiveChannel] =
     useState<ResearchChannelTab>("ALL_SOCIAL");
   const [query, setQuery] = useState(defaultQuery);
   const [searching, setSearching] = useState(false);
   const [socialItems, setSocialItems] = useState<SocialCreativeItem[]>([]);
+  const [brokenIds, setBrokenIds] = useState<Record<string, boolean>>({});
+  const [cloningItemId, setCloningItemId] = useState<string | null>(null);
   const [storeResults, setStoreResults] = useState<LiveCompetitorResult[]>([]);
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
   const [activeVideoEmbed, setActiveVideoEmbed] = useState<{
     title: string;
     embedUrl: string;
   } | null>(null);
+
+  useEffect(() => {
+    const nextQ = inferCompetitorSearchFromGame(project);
+    setQuery(nextQ);
+    setBrokenIds({});
+    void runSearch(nextQ, activeChannel);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project.id]);
+
+  const handleGenerateRealInspiredCreative = async (
+    refTitle: string,
+    platformLabel: string
+  ) => {
+    setCloningItemId(refTitle);
+    onShowToast(
+      `🎨 AI đang vẽ Ảnh Quảng Cáo Thật mới cho "${project.name}" học theo bố cục ${platformLabel}...`
+    );
+    try {
+      const res = await fetch("/api/ai/auto-creatives", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          projectId: project.id,
+          mode: "SINGLE_PROMPT",
+          customTitle: `${project.name} — Phản công mẫu ${platformLabel}`,
+          prompt: `Cảnh quảng cáo game mobile ${project.name} (${project.industry}) bố cục trung tâm bắt mắt lấy cảm hứng từ ${refTitle.slice(
+            0,
+            60
+          )}, hiệu ứng ánh sáng điện ảnh tương phản cao`,
+          styleKey: "CINEMATIC_3D",
+          aspectRatio: "9:16",
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.project) {
+        onProjectUpdated(data.project);
+        onShowToast(
+          `✅ Đã vẽ xong Ảnh Thật mới cho "${project.name}"! Chuyển về Kệ Ảnh để bạn tải hoặc đóng chữ.`
+        );
+        onJumpToOfficeShelf();
+      } else {
+        onShowToast(data.error || "Không thể vẽ ảnh lúc này.");
+      }
+    } finally {
+      setCloningItemId(null);
+    }
+  };
 
   const runSearch = async (
     qOverride?: string,
@@ -160,16 +218,6 @@ export function CompetitorSpyTab({
       setSearching(false);
     }
   };
-
-  // Tự động nạp dữ liệu thật đa nền tảng ngay lần đầu mở Tab Research
-  useEffect(() => {
-    const initialQ = project.industry.toLowerCase().includes("puzzle")
-      ? "Royal Match"
-      : "Genshin Impact";
-    setQuery(initialQ);
-    runSearch(initialQ, activeChannel);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [project.id]);
 
   const handleTabSwitch = (nextTab: ResearchChannelTab) => {
     setActiveChannel(nextTab);
@@ -353,13 +401,15 @@ export function CompetitorSpyTab({
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {socialItems.map((item) => (
+              {socialItems
+                .filter((item) => !brokenIds[item.id])
+                .map((item) => (
                 <div
                   key={item.id}
                   className="flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:border-indigo-300 hover:shadow-md"
                 >
                   <div>
-                    {/* Thumbnail / Image Preview */}
+                    {/* Thumbnail / Image Preview (tự ẩn thẻ nếu CDN ảnh gốc Trung Quốc bị chặn hotlink) */}
                     <button
                       type="button"
                       onClick={() =>
@@ -377,6 +427,9 @@ export function CompetitorSpyTab({
                         src={item.imageUrl}
                         alt={item.title}
                         referrerPolicy="no-referrer"
+                        onError={() =>
+                          setBrokenIds((prev) => ({ ...prev, [item.id]: true }))
+                        }
                         className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
                         loading="lazy"
                       />
@@ -444,17 +497,19 @@ export function CompetitorSpyTab({
                     </button>
                     <button
                       type="button"
+                      disabled={cloningItemId === item.title}
                       onClick={() =>
-                        onCreateCounterAdTask(
-                          item.title.slice(0, 45),
-                          item.imageUrl,
+                        void handleGenerateRealInspiredCreative(
+                          item.title,
                           item.platformLabel
                         )
                       }
-                      className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-bold text-white shadow-sm hover:bg-indigo-700"
+                      className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-bold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50"
                     >
                       <Swords className="h-3.5 w-3.5" />
-                      Giao AI dựng theo mẫu
+                      {cloningItemId === item.title
+                        ? "Đang vẽ ảnh thật..."
+                        : "Vẽ Ảnh Game Mình Theo Mẫu"}
                     </button>
                   </div>
                 </div>
@@ -658,13 +713,19 @@ export function CompetitorSpyTab({
                     {shots[0] && (
                       <button
                         type="button"
+                        disabled={cloningItemId === comp.title}
                         onClick={() =>
-                          onCreateCounterAdTask(comp.title, shots[0], comp.store)
+                          void handleGenerateRealInspiredCreative(
+                            comp.title,
+                            comp.store
+                          )
                         }
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-600"
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-600 disabled:opacity-50"
                       >
                         <Swords className="h-3.5 w-3.5" />
-                        Tạo Thẻ Hook Đấu Mẫu Này
+                        {cloningItemId === comp.title
+                          ? "Đang vẽ ảnh thật..."
+                          : "Vẽ Ảnh Game Mình Theo Mẫu"}
                       </button>
                     )}
                   </div>

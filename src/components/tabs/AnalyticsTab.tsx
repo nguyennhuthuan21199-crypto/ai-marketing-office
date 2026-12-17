@@ -66,6 +66,7 @@ export function AnalyticsTab({
 }: AnalyticsTabProps) {
   const [mounted, setMounted] = useState(false);
   const [activeMetric, setActiveMetric] = useState<MetricType>("engagement");
+  const [d7ArpuUsd, setD7ArpuUsd] = useState<number>(0.42);
 
   useEffect(() => {
     setMounted(true);
@@ -143,6 +144,9 @@ export function AnalyticsTab({
     grandSpend > 0 && grandInstalls > 0
       ? (grandSpend / grandInstalls).toFixed(2)
       : null;
+  const estD7Revenue = grandInstalls * d7ArpuUsd;
+  const realD7RoasPct =
+    grandSpend > 0 ? ((estD7Revenue / grandSpend) * 100).toFixed(1) : null;
   const ipm =
     grandImpressions > 0
       ? ((grandInstalls / grandImpressions) * 1000).toFixed(1)
@@ -202,7 +206,7 @@ export function AnalyticsTab({
           </button>
         )}
       </div>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between text-xs font-medium text-slate-500">
             <span>Tổng Lượt Cài Đặt (7 ngày)</span>
@@ -285,6 +289,27 @@ export function AnalyticsTab({
               </p>
             </>
           )}
+        </div>
+
+        <div className="rounded-2xl border border-indigo-200 bg-indigo-50/50 p-4 shadow-sm">
+          <div className="flex items-center justify-between text-xs font-bold text-indigo-900">
+            <span>ROAS D7 & Thu Hồi Vốn</span>
+            <TrendingUp className="h-4 w-4 text-indigo-600" />
+          </div>
+          <div className="mt-1.5 text-2xl font-extrabold text-indigo-700">
+            {realD7RoasPct ? `${realD7RoasPct}%` : "Chờ Spend thật"}
+          </div>
+          <div className="mt-1.5 flex items-center justify-between gap-1 text-[11px] text-slate-600">
+            <span>ARPU D7 ($/user):</span>
+            <input
+              type="number"
+              step="0.05"
+              min="0"
+              value={d7ArpuUsd}
+              onChange={(e) => setD7ArpuUsd(Math.max(0, Number(e.target.value)))}
+              className="w-16 rounded border border-indigo-300 bg-white px-1.5 py-0.5 text-right text-xs font-bold text-slate-900"
+            />
+          </div>
         </div>
       </div>
 

@@ -4,8 +4,13 @@ const ALLOWED_HOST_SUFFIXES = [
   "baidu.com",
   "bdimg.com",
   "bdstatic.com",
+  "bcebos.com",
   "huaban.com",
   "huabanimg.com",
+  "upaiyun.com",
+  "alicdn.com",
+  "byteimg.com",
+  "hdslb.com",
   "googleusercontent.com",
   "ytimg.com",
   "mzstatic.com",
@@ -49,15 +54,22 @@ export async function GET(req: Request) {
         Referer: referer,
         Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
       },
-      signal: AbortSignal.timeout(9000),
+      redirect: "follow",
+      signal: AbortSignal.timeout(7000),
     });
 
     if (!upstream.ok) {
-      return new NextResponse("Upstream image unavailable", { status: 502 });
+      return new NextResponse("Image unavailable", { status: 404 });
     }
 
     const contentType = upstream.headers.get("content-type") || "image/jpeg";
+    if (!contentType.startsWith("image/")) {
+      return new NextResponse("Not an image", { status: 404 });
+    }
     const buffer = await upstream.arrayBuffer();
+    if (buffer.byteLength < 800) {
+      return new NextResponse("Empty image", { status: 404 });
+    }
 
     return new NextResponse(buffer, {
       status: 200,
@@ -67,6 +79,6 @@ export async function GET(req: Request) {
       },
     });
   } catch {
-    return new NextResponse("Proxy error", { status: 500 });
+    return new NextResponse("Image unreachable", { status: 404 });
   }
 }

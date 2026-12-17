@@ -65,21 +65,45 @@ function extractCleanAdCopy(
   project: ProjectDTO,
   platform: AdPlatformExport
 ): { headline: string; primaryText: string; shortDesc: string } {
-  const draft = (task.contentDraft || "").trim();
-
-  // Tìm dòng Headline nếu AI đã sinh trong contentDraft
-  const hlMatch = draft.match(/headline[^:\n]*:\s*\*?([^\n*]+)/i);
-  const ptMatch = draft.match(/(?:primary text|caption)[^:\n]*:\s*\*?([^\n]+)/i);
-
-  const rawHeadline = (hlMatch?.[1] || task.title || project.name)
-    .replace(/["#*`]/g, "")
+  // Loại bỏ mọi dòng Prompt tiếng Anh hoặc ký tự rác trong contentDraft
+  const cleanDraft = (task.contentDraft || "")
+    .split(/\r?\n/)
+    .filter(
+      (l) =>
+        !/prompt nhiếp ảnh|prompt ai|prompt gốc|photorealistic real-life/i.test(
+          l
+        )
+    )
+    .join("\n")
     .trim();
-  const rawBody = (
-    ptMatch?.[1] ||
-    task.description ||
-    project.keyMessage
+
+  const hlMatch = cleanDraft.match(/headline[^:\n]*:\s*\*?([^\n*]+)/i);
+  const ptMatch = cleanDraft.match(
+    /(?:primary text|nội dung|caption)[^:\n]*:\s*\*?([^\n]+)/i
+  );
+
+  // Làm sạch tiêu đề thẻ việc (bỏ tiền tố [Ảnh AI 9:16] hoặc ký tự tiếng Trung nếu có)
+  const cleanTaskTitle = (task.title || "")
+    .replace(/^\[.*?\]\s*/, "")
+    .replace(/[\u4e00-\u9fff]+/g, "")
+    .trim();
+
+  const rawHeadline = (
+    hlMatch?.[1] ||
+    (cleanTaskTitle ? `${project.name} — ${cleanTaskTitle}` : project.name)
   )
     .replace(/["#*`]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const rawBody = (
+    ptMatch?.[1] ||
+    project.keyMessage ||
+    `Trải nghiệm ngay ${project.name} (${project.industry}) — Tải miễn phí nhận gói quà Tân thủ!`
+  )
+    .replace(/["#*`]/g, "")
+    .replace(/\.+!/g, "!")
+    .replace(/\s+/g, " ")
     .trim();
 
   const maxHl = platform === "GOOGLE_UAC" ? 30 : 40;
@@ -94,7 +118,10 @@ function extractCleanAdCopy(
     rawBody.length > maxBody
       ? rawBody.slice(0, maxBody - 1).trim() + "…"
       : rawBody;
-  const shortDesc = project.keyMessage.slice(0, 29).trim();
+  const shortDesc = project.keyMessage
+    .replace(/\.+!/g, "!")
+    .slice(0, 29)
+    .trim();
 
   return { headline, primaryText, shortDesc };
 }

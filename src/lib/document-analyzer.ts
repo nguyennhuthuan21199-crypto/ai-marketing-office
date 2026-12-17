@@ -193,34 +193,57 @@ function mineDocumentFactsLocally(
     .replace(/[_\-]+/g, " ")
     .trim();
 
-  const nameLine =
-    text
-      .match(
-        /(?:tên\s*game|tên\s*sản\s*phẩm|tên\s*dự\s*án|game\s*title|project\s*name|title)\s*[:\-]\s*([^\r\n]+)/i
-      )?.[1]
-      ?.trim() ||
-    (lines[0] && lines[0].length <= 55 ? lines[0] : "") ||
-    cleanFileTitle ||
-    fallbackGameName;
+  const isValidField = (val?: string) => {
+    if (!val) return false;
+    const s = val.trim();
+    return (
+      s.length >= 4 &&
+      s.length <= 75 &&
+      !s.endsWith(":") &&
+      !/^[+#*\-\u2022]/.test(s)
+    );
+  };
 
-  const genreLine =
-    text.match(/(?:thể\s*loại|genre)\s*[:\-]\s*([^\r\n]+)/i)?.[1]?.trim() ||
-    (/mmorpg|nhập vai|kiếm hiệp|tiên hiệp|tu tiên/i.test(text)
-      ? "Action RPG / MMORPG 3D"
-      : /idle|afk|thẻ tướng|card|turn[\s-]?based|đấu tướng/i.test(text)
-      ? "Idle RPG / Đấu Tướng Chiến Thuật"
-      : /puzzle|giải đố|xếp gạch|match|merge/i.test(text)
-      ? "Hybrid-Casual / Brain Puzzle"
-      : /slg|chiến thuật|xây thành|4x|tower defense|thủ thành/i.test(text)
-      ? "Strategy / Tower Defense / SLG"
-      : /bắn súng|shooter|fps|moba|sinh tồn|battle royale/i.test(text)
-      ? "Action Shooter / MOBA"
-      : /mô phỏng|simulation|tycoon|nông trại/i.test(text)
-      ? "Simulation / Tycoon"
-      : "Mobile Game");
+  const matchedName = text
+    .match(
+      /(?:tên\s*game|tên\s*sản\s*phẩm|tên\s*dự\s*án|game\s*title|project\s*name)\s*[:\-]\s*([^\r\n]+)/i
+    )?.[1]
+    ?.trim();
 
+  const nameLine = isValidField(matchedName)
+    ? matchedName!
+    : cleanFileTitle ||
+      (lines[0] && lines[0].length <= 48 && !lines[0].endsWith(":")
+        ? lines[0]
+        : fallbackGameName);
+
+  const matchedGenre = text
+    .match(/(?:thể\s*loại|genre)\s*[:\-]\s*([^\r\n]+)/i)?.[1]
+    ?.trim();
+
+  const genreLine = isValidField(matchedGenre)
+    ? matchedGenre!
+    : /3q|tam quốc|danh tướng/i.test(text + " " + cleanFileTitle)
+    ? "Đấu Tướng Chiến Thuật Tam Quốc 3Q"
+    : /mmorpg|nhập vai|kiếm hiệp|tiên hiệp|tu tiên/i.test(text)
+    ? "Action RPG / MMORPG 3D"
+    : /idle|afk|thẻ tướng|card|turn[\s-]?based|đấu tướng/i.test(text)
+    ? "Idle RPG / Đấu Tướng Chiến Thuật"
+    : /puzzle|giải đố|xếp gạch|match|merge/i.test(text)
+    ? "Hybrid-Casual / Brain Puzzle"
+    : /slg|chiến thuật|xây thành|4x|tower defense|thủ thành/i.test(text)
+    ? "Strategy / Tower Defense / SLG"
+    : /bắn súng|shooter|fps|moba|sinh tồn|battle royale/i.test(text)
+    ? "Action Shooter / MOBA"
+    : /mô phỏng|simulation|tycoon|nông trại/i.test(text)
+    ? "Simulation / Tycoon"
+    : "Mobile Game";
+
+  // Chỉ chọn các câu mô tả đầy đủ (>= 24 ký tự, không phải tiêu đề mục ngắn kết thúc bằng dấu :)
   const contentLines = lines.filter(
     (l) =>
+      l.length >= 24 &&
+      !l.endsWith(":") &&
       !/^(tên\s*game|dự\s*án|project|title|thể\s*loại|genre|khách\s*hàng|người\s*chơi|target|đối\s*tượng|mục\s*lục|table\s*of\s*contents|trang\s*\d+)\b/i.test(
         l
       )
@@ -251,13 +274,15 @@ function mineDocumentFactsLocally(
     ])
   ).slice(0, 8);
 
-  const audienceMatch =
-    text
-      .match(
-        /(?:khách\s*hàng|người\s*chơi|tệp\s*user|target\s*audience|target|đối\s*tượng)\s*[:\-]\s*([^\r\n]+)/i
-      )?.[1]
-      ?.trim() ||
-    `Game thủ ${genreLine} (18 - 35 tuổi tại VN & SEA) yêu thích trải nghiệm nhịp độ nhanh và sưu tầm tiến cấp.`;
+  const matchedAudience = text
+    .match(
+      /(?:khách\s*hàng\s*mục\s*tiêu|người\s*chơi\s*mục\s*tiêu|tệp\s*user|target\s*audience)\s*[:\-]\s*([^\r\n]+)/i
+    )?.[1]
+    ?.trim();
+
+  const audienceMatch = isValidField(matchedAudience)
+    ? matchedAudience!
+    : `Game thủ ${genreLine} (18 - 35 tuổi tại VN & SEA) yêu thích trải nghiệm nhịp độ nhanh và sưu tầm tiến cấp.`;
 
   const f1 =
     gameplayBullets[0] ||
@@ -351,7 +376,9 @@ ${(heroWorldBullets.length + monetizeBullets.length > 0
     detectedGenre: genreLine,
     coreGameplay: combinedHighlights.slice(0, 4).join("; ").slice(0, 380),
     targetAudience: audienceMatch,
-    keyMessage: `Trải nghiệm ${nameLine.slice(0, 36)} — ${f1.slice(0, 80)}!`,
+    keyMessage: `Trải nghiệm ${nameLine.slice(0, 36)} — ${f1
+      .slice(0, 80)
+      .replace(/[.!?]+$/, "")}!`,
     kpiSuggestion: "CPI < $0.65 · CTR Hook 3s > 4.5% · D7 ROAS > 42%",
     aiSummary,
     suggestedTasks,

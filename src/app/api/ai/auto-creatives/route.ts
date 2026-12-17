@@ -19,14 +19,24 @@ const STYLE_MAP: Record<string, string> = {
     "Glossy colorful 3D tactile mobile game render, Pixar-style warm studio lighting, crisp high-contrast materials",
 };
 
-/**
- * API Tạo Ảnh Tự Động 1-Chạm (Giống ChatGPT!):
- * - Chế độ "SINGLE_PROMPT": Người dùng gõ 1 câu tiếng Việt bất kỳ -> vẽ ngay 1 tấm ảnh thật + lưu thành thẻ Creative để tải về ngay!
- * - Chế độ "AUTO_PACK_3": Người dùng bấm 1 nút "Tự Động Tạo Bộ 3 Ảnh Quảng Cáo" -> AI tự đọc Game/GDD của dự án và vẽ song song 3 tấm ảnh thật:
- *     (1) Ảnh Chụp Người Thật Cầm Điện Thoại Chơi Game (Realistic UGC)
- *     (2) Ảnh Điện Ảnh Cảnh Chiến Đấu / Gameplay Đỉnh Cao (Cinematic Core Gameplay)
- *     (3) Ảnh Mở Rương Nổ Quà / Vật Phẩm SSR (FOMO Reward)
- */
+function buildCleanVietnameseAdCopy(params: {
+  gameName: string;
+  genre: string;
+  angleTitle: string;
+  keyMessage: string;
+}): string {
+  const cleanMsg = params.keyMessage
+    .replace(/\s+/g, " ")
+    .replace(/\.+!/g, "!")
+    .trim();
+  return [
+    `Headline: ${params.gameName} — ${params.angleTitle.slice(0, 48)}`,
+    `Primary Text: ${cleanMsg || `Trải nghiệm ngay siêu phẩm ${params.genre} ${params.gameName}! Đồ họa mãn nhãn, phúc lợi tân thủ ngập tràn.`}`,
+    `Hook Video 3s: Bắt trọn khoảnh khắc "${params.angleTitle}" ngay 3 giây đầu kèm âm thanh SFX dồn dập.`,
+    `CTA: Tải Game Miễn Phí`,
+  ].join("\n");
+}
+
 export async function POST(req: Request) {
   try {
     const body = await req.json();
@@ -34,6 +44,7 @@ export async function POST(req: Request) {
     const mode: "SINGLE_PROMPT" | "AUTO_PACK_3" =
       body.mode === "AUTO_PACK_3" ? "AUTO_PACK_3" : "SINGLE_PROMPT";
     const userPrompt = String(body.prompt || "").trim();
+    const customTitle = String(body.customTitle || "").trim();
     const styleKey = String(body.styleKey || "REAL_PHOTO");
     const aspectRatio = (body.aspectRatio || "9:16") as AspectRatioKey;
 
@@ -68,7 +79,7 @@ export async function POST(req: Request) {
       projectRecord.agents.find((a) => a.code === "copywriter") || designer;
 
     const docContext = projectRecord.documents?.[0]?.extractedText
-      ? projectRecord.documents[0].extractedText.slice(0, 300)
+      ? projectRecord.documents[0].extractedText.slice(0, 260)
       : projectRecord.brief;
 
     const channelForRatio =
@@ -98,13 +109,24 @@ export async function POST(req: Request) {
         aspectRatio,
       });
 
+      const cleanTitle =
+        customTitle || `${projectRecord.name} — ${userPrompt.slice(0, 56)}`;
+
       const createdTask = await prisma.kanbanTask.create({
         data: {
           projectId: projectRecord.id,
           assigneeId: designer?.id ?? null,
-          title: `[Ảnh AI ${aspectRatio}] ${userPrompt.slice(0, 80)}`,
-          description: `Tạo trực tiếp từ câu lệnh: "${userPrompt}"`,
-          contentDraft: `• Yêu cầu gốc: ${userPrompt}\n• Thông điệp gợi ý: ${projectRecord.keyMessage}\n• Prompt nhiếp ảnh AI: ${generated.imagePrompt}`,
+          title: cleanTitle,
+          description: `Mẫu Creative ${aspectRatio} cho ${projectRecord.name}: ${userPrompt.slice(
+            0,
+            120
+          )}`,
+          contentDraft: buildCleanVietnameseAdCopy({
+            gameName: projectRecord.name,
+            genre: projectRecord.industry,
+            angleTitle: userPrompt.slice(0, 56),
+            keyMessage: projectRecord.keyMessage,
+          }),
           imageUrl: generated.imageUrl,
           imageType: "HOOK_KEYFRAME",
           imagePrompt: generated.imagePrompt,
@@ -122,8 +144,7 @@ export async function POST(req: Request) {
         await prisma.agent.update({
           where: { id: designer.id },
           data: {
-            creditsUsed: { increment: 25 },
-            statusDetail: `Vừa vẽ xong ảnh mới: "${userPrompt.slice(0, 42)}"`,
+            statusDetail: `Vừa vẽ xong ảnh mới cho ${projectRecord.name}`,
           },
         });
       }
@@ -138,24 +159,25 @@ export async function POST(req: Request) {
       });
     }
 
-    // CHẾ ĐỘ AUTO_PACK_3: Tự động thiết kế song song 3 mẫu ảnh thật ăn khách nhất cho Game!
+    // CHẾ ĐỘ AUTO_PACK_3: Vẽ song song 3 mẫu ảnh thật + Ad Copy Tiếng Việt sạch sẽ 100%
     const blueprints = [
       {
-        title: `[Ảnh Chụp Thật UGC] Game thủ cầm điện thoại chiến ${projectRecord.name}`,
+        angle: "Trải nghiệm thực tế cuốn hút ngay từ ván đầu",
+        title: `${projectRecord.name} — Ảnh Thật Game Thủ Trải Nghiệm`,
         prompt: `Ảnh chụp thật người thật: game thủ trẻ hào hứng cầm điện thoại chơi ${projectRecord.name} (${projectRecord.industry}) trong phòng ngủ đèn LED ấm áp, màn hình sáng rực cảnh chiến đấu ${docContext.slice(
           0,
-          90
+          80
         )}`,
         style: STYLE_MAP.REAL_PHOTO,
         agent: copyAgent,
         channel: "TikTok Game Ads",
       },
       {
-        title: `[Cảnh Đỉnh Cao 3D] Khoảnh khắc Gameplay & Săn Boss — ${projectRecord.name}`,
-        prompt: `${
+        angle: "Đồ họa mãn nhãn & Đại chiến Boss đỉnh cao",
+        title: `${projectRecord.name} — Cảnh Đỉnh Cao Săn Boss`,
+        prompt:
           userPrompt ||
-          `Cảnh chiến đấu đỉnh cao mãn nhãn nhất của game ${projectRecord.name} (${projectRecord.industry}): rồng boss khổng lồ và nhân vật tung kỹ năng ánh sáng rực rỡ`
-        }`,
+          `Cảnh chiến đấu đỉnh cao mãn nhãn nhất của game ${projectRecord.name} (${projectRecord.industry}): rồng boss khổng lồ và nhân vật tung kỹ năng ánh sáng rực rỡ`,
         style: projectRecord.industry.toLowerCase().includes("puzzle")
           ? STYLE_MAP.CASUAL_3D
           : STYLE_MAP.CINEMATIC_3D,
@@ -163,7 +185,8 @@ export async function POST(req: Request) {
         channel: channelForRatio,
       },
       {
-        title: `[Khoảnh Khắc Nổ Quà SSR] Mở rương hoàng kim Tân thủ — ${projectRecord.name}`,
+        angle: "Mở rương Tân thủ nổ quà hiếm SSR miễn phí",
+        title: `${projectRecord.name} — Nổ Rương Quà Tân Thủ SSR`,
         prompt: `Mở rương kho báu hoàng kim bùng nổ ánh sáng vàng rực rỡ và vũ khí thần thoại SSR bay lơ lửng cho game ${projectRecord.name}`,
         style: STYLE_MAP.CINEMATIC_3D,
         agent: videoAgent,
@@ -196,8 +219,13 @@ export async function POST(req: Request) {
           projectId: projectRecord.id,
           assigneeId: bp.agent?.id ?? null,
           title: bp.title,
-          description: `AI tự động thiết kế theo hồ sơ Game "${projectRecord.name}".`,
-          contentDraft: `• Góc tiếp cận: ${bp.title}\n• Thông điệp đề xuất: ${projectRecord.keyMessage}\n• Prompt AI: ${img.imagePrompt}`,
+          description: `${bp.angle} — thiết kế riêng cho ${projectRecord.name}.`,
+          contentDraft: buildCleanVietnameseAdCopy({
+            gameName: projectRecord.name,
+            genre: projectRecord.industry,
+            angleTitle: bp.angle,
+            keyMessage: projectRecord.keyMessage,
+          }),
           imageUrl: img.imageUrl,
           imageType: "HOOK_KEYFRAME",
           imagePrompt: img.imagePrompt,

@@ -1,13 +1,15 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
+  BarChart3,
   CheckCircle2,
   Copy,
   Download,
   Eraser,
   FileSpreadsheet,
   FileUp,
+  ImagePlus,
   Link2,
   PlugZap,
   RefreshCw,
@@ -16,6 +18,8 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import { ProjectDTO } from "@/types/office";
+import { isTrueVisualCreativeTask } from "../QuickCreativeBar";
+import { AnalyticsTab } from "./AnalyticsTab";
 import {
   AdPlatformExport,
   buildAdCampaignPlan,
@@ -31,18 +35,19 @@ interface AdOpsCenterTabProps {
   project: ProjectDTO;
   onProjectUpdated: (project: ProjectDTO) => void;
   onShowToast: (msg: string) => void;
-  onJumpToAnalytics: () => void;
+  onJumpToAnalytics?: () => void;
+  onJumpToCreateVisuals?: () => void;
 }
 
 export function AdOpsCenterTab({
   project,
   onProjectUpdated,
   onShowToast,
-  onJumpToAnalytics,
+  onJumpToCreateVisuals,
 }: AdOpsCenterTabProps) {
-  const [subTab, setSubTab] = useState<"CAMPAIGN_BUILDER" | "REAL_CONNECTIONS">(
-    "CAMPAIGN_BUILDER"
-  );
+  const [subTab, setSubTab] = useState<
+    "CAMPAIGN_BUILDER" | "REAL_CONNECTIONS" | "ROAS_CHARTS"
+  >("CAMPAIGN_BUILDER");
 
   // =========================================================================
   // STATE 1: KẾT NỐI API THẬT & NẠP FILE CSV SỐ LIỆU ADS MANAGER
@@ -97,20 +102,35 @@ export function AdOpsCenterTab({
       )}`
   );
 
-  const defaultTaskIds = useMemo(
-    () =>
-      project.tasks
-        .filter((t) => t.column !== "IDEA")
-        .slice(0, 4)
-        .map((t) => t.id),
+  // CHỈ LẤY ĐÚNG CÁC MẪU CREATIVE CÓ HÌNH ẢNH THẬT CỦA GAME NÀY (Loại bỏ 100% việc nội bộ không ảnh & ảnh proxy đối thủ!)
+  const visualCreativeTasks = useMemo(
+    () => project.tasks.filter(isTrueVisualCreativeTask),
     [project.tasks]
   );
+
+  const defaultTaskIds = useMemo(() => {
+    const approvedFirst = [
+      ...visualCreativeTasks.filter(
+        (t) => t.column === "SCHEDULED" || t.column === "PUBLISHED"
+      ),
+      ...visualCreativeTasks.filter(
+        (t) => t.column !== "SCHEDULED" && t.column !== "PUBLISHED"
+      ),
+    ];
+    return approvedFirst.slice(0, 4).map((t) => t.id);
+  }, [visualCreativeTasks]);
+
   const [selectedTaskIds, setSelectedTaskIds] =
     useState<string[]>(defaultTaskIds);
+
+  useEffect(() => {
+    setSelectedTaskIds(defaultTaskIds);
+  }, [project.id, defaultTaskIds]);
+
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [pushingWebhook, setPushingWebhook] = useState(false);
 
-  const selectedTasks = project.tasks.filter((t) =>
+  const selectedTasks = visualCreativeTasks.filter((t) =>
     selectedTaskIds.includes(t.id)
   );
 
@@ -281,27 +301,40 @@ export function AdOpsCenterTab({
           <button
             type="button"
             onClick={() => setSubTab("CAMPAIGN_BUILDER")}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-extrabold transition ${
+            className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
               subTab === "CAMPAIGN_BUILDER"
                 ? "bg-indigo-600 text-white shadow-sm"
                 : "bg-slate-100 text-slate-700 hover:bg-slate-200"
             }`}
           >
             <Rocket className="h-4 w-4" />
-            1. Trình Dựng & Xuất Gói Đi Set Camp Ads (Meta · TikTok · Google)
+            1. Dựng & Xuất Gói Đi Set Camp
           </button>
 
           <button
             type="button"
             onClick={() => setSubTab("REAL_CONNECTIONS")}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-extrabold transition ${
+            className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
               subTab === "REAL_CONNECTIONS"
                 ? "bg-emerald-600 text-white shadow-sm"
                 : "bg-slate-100 text-slate-700 hover:bg-slate-200"
             }`}
           >
             <PlugZap className="h-4 w-4" />
-            2. Kết Nối API Thật & Nạp File Số Liệu CSV (Tắt Số Giả)
+            2. Kết Nối API & Nạp CSV Thật
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSubTab("ROAS_CHARTS")}
+            className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
+              subTab === "ROAS_CHARTS"
+                ? "bg-violet-600 text-white shadow-sm"
+                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+            }`}
+          >
+            <BarChart3 className="h-4 w-4" />
+            3. Biểu Đồ Chi Tiêu, CPI & ROAS D7
           </button>
         </div>
 
@@ -497,52 +530,84 @@ export function AdOpsCenterTab({
               </div>
             </div>
 
-            {/* Chọn các thẻ Creative đưa vào Camp */}
+            {/* Chọn các mẫu Creative CÓ ẢNH THẬT đưa vào Camp */}
             <div className="border-t border-slate-100 pt-3">
-              <div className="mb-2 text-xs font-bold text-slate-700">
-                Chọn Mẫu Creative từ Kanban đưa vào Camp ({selectedTasks.length} mẫu):
+              <div className="mb-2 flex items-center justify-between text-xs font-bold text-slate-700">
+                <span>
+                  Chọn Ảnh Creative đưa vào Camp ({selectedTasks.length}/
+                  {visualCreativeTasks.length} ảnh):
+                </span>
+                {onJumpToCreateVisuals && (
+                  <button
+                    type="button"
+                    onClick={onJumpToCreateVisuals}
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600 hover:underline"
+                  >
+                    <ImagePlus className="h-3 w-3" />+ Tạo thêm ảnh
+                  </button>
+                )}
               </div>
-              <div className="max-h-52 space-y-1.5 overflow-y-auto pr-1">
-                {project.tasks.map((t) => {
-                  const checked = selectedTaskIds.includes(t.id);
-                  return (
-                    <label
-                      key={t.id}
-                      className={`flex cursor-pointer items-center gap-2 rounded-xl border p-2 text-xs transition ${
-                        checked
-                          ? "border-indigo-300 bg-indigo-50/60"
-                          : "border-slate-200 bg-slate-50/50 hover:bg-white"
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={(e) => {
-                          if (e.target.checked) {
-                            setSelectedTaskIds((prev) => [...prev, t.id]);
-                          } else {
-                            setSelectedTaskIds((prev) =>
-                              prev.filter((id) => id !== t.id)
-                            );
-                          }
-                        }}
-                        className="h-4 w-4 rounded border-slate-300 text-indigo-600"
-                      />
-                      {t.imageUrl && (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={t.imageUrl}
-                          alt={t.title}
-                          className="h-8 w-8 shrink-0 rounded object-cover"
+
+              {visualCreativeTasks.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4 text-center text-xs text-slate-500">
+                  Dự án chưa có mẫu Ảnh Creative nào. Hãy bấm{" "}
+                  <strong>+ Tạo thêm ảnh</strong> để vẽ bộ 3 ảnh trước khi xuất Camp!
+                </div>
+              ) : (
+                <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+                  {visualCreativeTasks.map((t) => {
+                    const checked = selectedTaskIds.includes(t.id);
+                    const isApproved =
+                      t.column === "SCHEDULED" || t.column === "PUBLISHED";
+                    return (
+                      <label
+                        key={t.id}
+                        className={`flex cursor-pointer items-center gap-2.5 rounded-xl border p-2 text-xs transition ${
+                          checked
+                            ? "border-indigo-400 bg-indigo-50/70 shadow-sm"
+                            : "border-slate-200 bg-slate-50/50 hover:bg-white"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setSelectedTaskIds((prev) => [...prev, t.id]);
+                            } else {
+                              setSelectedTaskIds((prev) =>
+                                prev.filter((id) => id !== t.id)
+                              );
+                            }
+                          }}
+                          className="h-4 w-4 shrink-0 rounded border-slate-300 text-indigo-600"
                         />
-                      )}
-                      <span className="line-clamp-1 font-semibold text-slate-800">
-                        {t.title}
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={t.imageUrl!}
+                          alt={t.title}
+                          className="h-14 w-10 shrink-0 rounded-lg border border-slate-200 object-cover"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1 text-[10px]">
+                            <span className="font-bold text-indigo-600">
+                              {t.channel}
+                            </span>
+                            {isApproved && (
+                              <span className="rounded bg-emerald-100 px-1.5 py-0.2 font-bold text-emerald-800">
+                                ✓ Đã duyệt
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-0.5 line-clamp-2 font-semibold text-slate-900">
+                            {t.title.replace(/^\[.*?\]\s*/, "")}
+                          </div>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
 
@@ -858,10 +923,10 @@ export function AdOpsCenterTab({
                 </button>
                 <button
                   type="button"
-                  onClick={onJumpToAnalytics}
+                  onClick={() => setSubTab("ROAS_CHARTS")}
                   className="rounded-xl bg-slate-900 px-3 py-2 text-xs font-bold text-white hover:bg-slate-800"
                 >
-                  Xem Biểu Đồ Telemetry →
+                  Xem Biểu Đồ CPI & ROAS →
                 </button>
               </div>
             </div>
@@ -1088,6 +1153,19 @@ export function AdOpsCenterTab({
             </div>
           </div>
         </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* TAB CON 3: BIỂU ĐỒ CHI TIÊU, CPI & ROAS D7 NGAY TRONG ADOPS         */}
+      {/* =================================================================== */}
+      {subTab === "ROAS_CHARTS" && (
+        <AnalyticsTab
+          metrics={project.metrics}
+          healthScore={project.healthScore}
+          projectName={project.name}
+          dataSource={project.dataSource}
+          onOpenRealConnections={() => setSubTab("REAL_CONNECTIONS")}
+        />
       )}
     </div>
   );

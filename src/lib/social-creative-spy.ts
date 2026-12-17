@@ -83,7 +83,8 @@ async function fetchBaiduImages(
     }
 
     return valid.slice(0, limit).map((item, idx) => {
-      const rawThumb = String(item.middleURL || item.thumbURL);
+      // Ưu tiên thumbURL trên cụm CDN ổn định của Baidu thay vì middleURL hay hết hạn hotlink
+      const rawThumb = String(item.thumbURL || item.middleURL);
       const cleanTitle =
         String(item.fromPageTitleEnc || item.fromPageTitle || "")
           .replace(/<\/?[^>]+(>|$)/g, "")

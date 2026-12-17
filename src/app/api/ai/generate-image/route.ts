@@ -11,7 +11,10 @@ import { getFullProject } from "@/lib/sync";
 
 export const maxDuration = 60;
 
-export async function GET() {
+export async function GET(req: Request) {
+  const { searchParams } = new URL(req.url);
+  const projectId = String(searchParams.get("projectId") || "").trim();
+
   const results: Array<{
     name: string;
     url: string;
@@ -20,16 +23,32 @@ export async function GET() {
   }> = [];
   const seenUrls = new Set<string>();
 
-  // 1. Ảnh từ các thẻ việc trong Database (hoạt động trên cả Vercel Postgres lẫn Local)
+  // Cách ly tuyệt đối thư viện ảnh theo đúng projectId (không bị lẫn ảnh của Game khác!)
   try {
     const tasksWithImg = await prisma.kanbanTask.findMany({
-      where: { imageUrl: { not: null } },
+      where: {
+        ...(projectId ? { projectId } : {}),
+        imageUrl: { not: null },
+      },
       orderBy: { updatedAt: "desc" },
-      take: 24,
-      select: { id: true, title: true, imageUrl: true, updatedAt: true },
+      take: 30,
+      select: {
+        id: true,
+        title: true,
+        imageUrl: true,
+        imageType: true,
+        updatedAt: true,
+      },
     });
     for (const t of tasksWithImg) {
-      if (!t.imageUrl || seenUrls.has(t.imageUrl)) continue;
+      if (
+        !t.imageUrl ||
+        t.imageUrl.startsWith("/api/image-proxy") ||
+        t.imageType === "COMPETITOR_REF" ||
+        seenUrls.has(t.imageUrl)
+      ) {
+        continue;
+      }
       seenUrls.add(t.imageUrl);
       results.push({
         name: `${t.title.slice(0, 36)}.jpg`,
@@ -44,25 +63,27 @@ export async function GET() {
     // Bỏ qua nếu DB chưa kết nối
   }
 
-  // 2. Ảnh file tĩnh trong public/generated (Local hoặc ảnh đóng gói sẵn)
-  try {
-    const dir = path.join(process.cwd(), "public", "generated");
-    const entries = await fs.readdir(dir);
-    for (const f of entries) {
-      if (!/\.(png|jpg|jpeg|webp)$/i.test(f)) continue;
-      const url = `/generated/${f}`;
-      if (seenUrls.has(url)) continue;
-      const stat = await fs.stat(path.join(dir, f));
-      seenUrls.add(url);
-      results.push({
-        name: f,
-        url,
-        sizeBytes: stat.size,
-        createdAt: stat.mtimeMs,
-      });
+  // Chỉ quét public/generated khi không truyền projectId
+  if (!projectId) {
+    try {
+      const dir = path.join(process.cwd(), "public", "generated");
+      const entries = await fs.readdir(dir);
+      for (const f of entries) {
+        if (!/\.(png|jpg|jpeg|webp)$/i.test(f)) continue;
+        const url = `/generated/${f}`;
+        if (seenUrls.has(url)) continue;
+        const stat = await fs.stat(path.join(dir, f));
+        seenUrls.add(url);
+        results.push({
+          name: f,
+          url,
+          sizeBytes: stat.size,
+          createdAt: stat.mtimeMs,
+        });
+      }
+    } catch {
+      // Bỏ qua nếu thư mục không tồn tại trên Serverless
     }
-  } catch {
-    // Bỏ qua nếu thư mục không tồn tại trên Serverless
   }
 
   results.sort((a, b) => b.createdAt - a.createdAt);

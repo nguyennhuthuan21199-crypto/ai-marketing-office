@@ -8,7 +8,9 @@ import {
   ExternalLink,
   FileText,
   FileUp,
+  ImagePlus,
   ListPlus,
+  Rocket,
   Save,
   Sparkles,
   Target,
@@ -25,13 +27,78 @@ interface StrategyTabProps {
     payload: Partial<ProjectDTO>
   ) => Promise<void>;
   onProjectReplaced: (project: ProjectDTO) => void;
+  onNewProjectCreated?: (project: ProjectDTO) => void;
+  onJumpToOfficeShelf?: () => void;
   onShowToast: (msg: string) => void;
+}
+
+function FormattedMarkdownReport({ markdown }: { markdown: string }) {
+  const lines = markdown.split(/\r?\n/);
+  const renderBold = (txt: string) => {
+    const parts = txt.split(/(\*\*[^*]+\*\*)/g);
+    return parts.map((p, idx) =>
+      p.startsWith("**") && p.endsWith("**") ? (
+        <strong key={idx} className="font-extrabold text-slate-900">
+          {p.slice(2, -2)}
+        </strong>
+      ) : (
+        <React.Fragment key={idx}>{p}</React.Fragment>
+      )
+    );
+  };
+
+  return (
+    <div className="space-y-1.5 text-xs leading-relaxed text-slate-700">
+      {lines.map((raw, i) => {
+        const line = raw.trim();
+        if (!line) return <div key={i} className="h-1" />;
+        if (line.startsWith("### ")) {
+          return (
+            <h4
+              key={i}
+              className="border-b border-indigo-100 pb-1 text-sm font-extrabold text-indigo-950"
+            >
+              {renderBold(line.slice(4))}
+            </h4>
+          );
+        }
+        if (line.startsWith("#### ")) {
+          return (
+            <h5
+              key={i}
+              className="pt-2 text-xs font-extrabold uppercase tracking-wide text-indigo-700"
+            >
+              {renderBold(line.slice(5))}
+            </h5>
+          );
+        }
+        if (line.startsWith("- ") || line.startsWith("* ")) {
+          return (
+            <div key={i} className="flex items-start gap-2 pl-1">
+              <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-indigo-500" />
+              <span>{renderBold(line.slice(2))}</span>
+            </div>
+          );
+        }
+        if (/^\d+\.\s+/.test(line)) {
+          return (
+            <div key={i} className="pl-1 font-medium text-slate-800">
+              {renderBold(line)}
+            </div>
+          );
+        }
+        return <p key={i}>{renderBold(line)}</p>;
+      })}
+    </div>
+  );
 }
 
 export function StrategyTab({
   project,
   onSaveProject,
   onProjectReplaced,
+  onNewProjectCreated,
+  onJumpToOfficeShelf,
   onShowToast,
 }: StrategyTabProps) {
   // Upload & Analyze Document state
@@ -39,8 +106,15 @@ export function StrategyTab({
   const [showPasteBox, setShowPasteBox] = useState(false);
   const [docTitle, setDocTitle] = useState("");
   const [pastedText, setPastedText] = useState("");
-  const [autoUpdateBrief, setAutoUpdateBrief] = useState(true);
-  const [autoSpawnTasks, setAutoSpawnTasks] = useState(true);
+  // Mặc định KHÔNG tự ý ghi đè Brief game hiện tại để tránh rò rỉ dữ liệu khi người dùng tải thử GDD của game khác!
+  const [uploadTargetMode, setUploadTargetMode] = useState<
+    "CURRENT_GAME" | "NEW_GAME_PROJECT"
+  >("CURRENT_GAME");
+  const [autoUpdateBrief, setAutoUpdateBrief] = useState(false);
+  const [autoSpawnTasks, setAutoSpawnTasks] = useState(false);
+  const [generatingVisualsDocId, setGeneratingVisualsDocId] = useState<
+    string | null
+  >(null);
   const [analyzingDoc, setAnalyzingDoc] = useState(false);
   const [uploadFeedback, setUploadFeedback] = useState<{
     type: "info" | "success" | "error";
@@ -99,8 +173,60 @@ export function StrategyTab({
     });
     onShowToast("🧠 AI đang đọc tài liệu & phân tích cơ chế Game của bạn...");
     try {
+      let targetProjectId = project.id;
+
+      // Nếu người dùng chọn "Tạo hẳn thành Dự Án Game Mới riêng từ file GDD này" -> cách ly 100% không trộn với game cũ!
+      if (uploadTargetMode === "NEW_GAME_PROJECT" && targetFile) {
+        const preparedPreview = await prepareDocumentForUpload(targetFile);
+        const fdBrief = new FormData();
+        fdBrief.append("clientFileName", preparedPreview.clientFileName);
+        if (preparedPreview.uploadFile) {
+          fdBrief.append("file", preparedPreview.uploadFile);
+        }
+        if (preparedPreview.clientExtractedText) {
+          fdBrief.append(
+            "clientExtractedText",
+            preparedPreview.clientExtractedText
+          );
+        }
+        const briefRes = await fetch("/api/documents/parse-brief", {
+          method: "POST",
+          body: fdBrief,
+        });
+        const briefData = await briefRes.json();
+        const detectedName =
+          briefData?.analysis?.detectedGameName ||
+          targetFile.name.replace(/\.[^.]+$/, "");
+        const launchRes = await fetch("/api/ai/launch-brief", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            gameName: detectedName,
+            genre: briefData?.analysis?.detectedGenre || "Mobile Game",
+            campaignName: `UA Launch — ${detectedName}`,
+            coreGameplay:
+              briefData?.analysis?.coreGameplay ||
+              `Tài liệu GDD ${targetFile.name}`,
+            targetAudience:
+              briefData?.analysis?.targetAudience ||
+              "Game thủ Mobile 18 - 35 tuổi tại VN & SEA",
+            kpiGoal:
+              briefData?.analysis?.kpiSuggestion ||
+              "CPI < $0.65 · CTR > 4.5% · D7 ROAS > 42%",
+            budget: "$25,000 / tháng",
+          }),
+        });
+        const launchData = await launchRes.json();
+        if (launchRes.ok && launchData.project) {
+          targetProjectId = launchData.project.id;
+          if (onNewProjectCreated) {
+            onNewProjectCreated(launchData.project);
+          }
+        }
+      }
+
       const fd = new FormData();
-      fd.append("projectId", project.id);
+      fd.append("projectId", targetProjectId);
 
       if (targetFile) {
         const prepared = await prepareDocumentForUpload(targetFile);
@@ -256,6 +382,49 @@ export function StrategyTab({
         </div>
 
         <form onSubmit={handleUploadAndAnalyze} className="mt-4 space-y-4">
+          {/* Chế độ cách ly Dự án Game rõ ràng — chống ghi đè nhầm sang Game khác */}
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={() => setUploadTargetMode("CURRENT_GAME")}
+              className={`flex items-center gap-2 rounded-xl border p-3 text-left text-xs transition ${
+                uploadTargetMode === "CURRENT_GAME"
+                  ? "border-indigo-500 bg-indigo-50 font-bold text-indigo-950"
+                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              <span>📎</span>
+              <div>
+                <div className="font-extrabold">
+                  Bổ sung tài liệu cho &ldquo;{project.name}&rdquo;
+                </div>
+                <div className="text-[11px] font-normal text-slate-500">
+                  Giữ nguyên tên & chiến lược của dự án hiện tại
+                </div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setUploadTargetMode("NEW_GAME_PROJECT")}
+              className={`flex items-center gap-2 rounded-xl border p-3 text-left text-xs transition ${
+                uploadTargetMode === "NEW_GAME_PROJECT"
+                  ? "border-emerald-500 bg-emerald-50 font-bold text-emerald-950"
+                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              <Rocket className="h-4 w-4 shrink-0 text-emerald-600" />
+              <div>
+                <div className="font-extrabold">
+                  Tạo hẳn Dự Án Game Mới riêng từ File này
+                </div>
+                <div className="text-[11px] font-normal text-slate-500">
+                  Khuyên dùng khi tải GDD của một tựa game mới khác!
+                </div>
+              </div>
+            </button>
+          </div>
+
           {/* File Drop / Picker Box */}
           <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-indigo-300 bg-indigo-50/40 px-6 py-6 text-center transition hover:border-indigo-500 hover:bg-indigo-50/80">
             <FileUp className="h-8 w-8 text-indigo-600" />
@@ -419,14 +588,53 @@ export function StrategyTab({
 
                       <button
                         type="button"
+                        disabled={generatingVisualsDocId === doc.id}
+                        onClick={async () => {
+                          setGeneratingVisualsDocId(doc.id);
+                          onShowToast(
+                            "🎨 AI đang vẽ bộ 3 Ảnh Quảng Cáo Thật bám sát tài liệu GDD này..."
+                          );
+                          try {
+                            const r = await fetch("/api/ai/auto-creatives", {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({
+                                projectId: project.id,
+                                mode: "AUTO_PACK_3",
+                                prompt: doc.extractedText.slice(0, 180),
+                                aspectRatio: "9:16",
+                              }),
+                            });
+                            const d = await r.json();
+                            if (r.ok && d.project) {
+                              onProjectReplaced(d.project);
+                              onShowToast(
+                                `✅ Đã vẽ xong ${d.createdCount} Ảnh Quảng Cáo Thật từ tài liệu "${doc.fileName}"!`
+                              );
+                              if (onJumpToOfficeShelf) onJumpToOfficeShelf();
+                            }
+                          } finally {
+                            setGeneratingVisualsDocId(null);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-indigo-600 to-fuchsia-600 px-3 py-1.5 text-xs font-extrabold text-white shadow-sm hover:opacity-95 disabled:opacity-50"
+                      >
+                        <ImagePlus className="h-3.5 w-3.5" />
+                        {generatingVisualsDocId === doc.id
+                          ? "Đang vẽ 3 ảnh..."
+                          : "Vẽ Ngay 3 Ảnh Quảng Cáo Từ File Này"}
+                      </button>
+
+                      <button
+                        type="button"
                         disabled={spawningDocId === doc.id}
                         onClick={() => handleSpawnTasksFromDoc(doc.id)}
-                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
+                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
                       >
                         <ListPlus className="h-3.5 w-3.5" />
                         {spawningDocId === doc.id
-                          ? "Đang giao việc..."
-                          : "Giao Việc Cho Đội 3D Từ File Này"}
+                          ? "Đang tạo..."
+                          : "+ Sinh Việc Kanban"}
                       </button>
 
                       <button
@@ -453,9 +661,9 @@ export function StrategyTab({
                     </div>
                   </div>
 
-                  {/* Báo cáo Phân tích Marketing Game của AI */}
-                  <div className="mt-3 whitespace-pre-line rounded-xl border border-indigo-100 bg-white p-4 text-xs leading-relaxed text-slate-800">
-                    {doc.aiSummary}
+                  {/* Báo cáo Phân tích Marketing Game của AI (Hiển thị định dạng đẹp thay vì dấu ### thô) */}
+                  <div className="mt-3 rounded-xl border border-indigo-100 bg-white p-4">
+                    <FormattedMarkdownReport markdown={doc.aiSummary} />
                   </div>
 
                   {/* Văn bản gốc trích xuất từ PDF / DOCX */}
