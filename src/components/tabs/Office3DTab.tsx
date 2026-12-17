@@ -25,6 +25,10 @@ import {
 } from "@/types/office";
 import { OFFICE_ZONES_3D } from "../office3d/officeLayout";
 import { OfficePreviewTab } from "./OfficePreviewTab";
+import {
+  OfficeCreativeGalleryShelf,
+  QuickCreativeBar,
+} from "../QuickCreativeBar";
 
 const GameOffice3DCanvas = dynamic(
   () => import("../office3d/GameOffice3DCanvas"),
@@ -43,12 +47,17 @@ interface Office3DTabProps {
   executingAgentId: string | null;
   executingTaskId: string | null;
   regeneratingImageTaskId: string | null;
+  onProjectUpdated: (project: ProjectDTO) => void;
   onExecuteAITask: (task: KanbanTaskDTO) => Promise<void>;
   onRegenerateImage: (taskId: string) => Promise<void>;
   onOpenApprovalModal: (taskId?: string) => void;
   onOpenLaunchBriefModal: () => void;
   onOpenCompetitorSpy: () => void;
   onOpenDocumentUpload: () => void;
+  onOpenBannerEditorWithImage: (task: KanbanTaskDTO) => void;
+  onOpenAdOpsTab: () => void;
+  onApproveTaskQuick: (taskId: string) => Promise<void>;
+  onShowToast: (msg: string) => void;
   onOpenCreateTaskForAgent: (agentId: string) => void;
   onJumpToAgentKanban: (agentId: string) => void;
 }
@@ -58,12 +67,16 @@ export function Office3DTab({
   executingAgentId,
   executingTaskId,
   regeneratingImageTaskId,
+  onProjectUpdated,
   onExecuteAITask,
   onRegenerateImage,
   onOpenApprovalModal,
   onOpenLaunchBriefModal,
-  onOpenCompetitorSpy,
   onOpenDocumentUpload,
+  onOpenBannerEditorWithImage,
+  onOpenAdOpsTab,
+  onApproveTaskQuick,
+  onShowToast,
   onOpenCreateTaskForAgent,
   onJumpToAgentKanban,
 }: Office3DTabProps) {
@@ -74,6 +87,30 @@ export function Office3DTab({
   const [cameraFocusZone, setCameraFocusZone] = useState<string | null>(null);
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
   const [selectedZoneKey, setSelectedZoneKey] = useState<string | null>(null);
+  const [autoGeneratingShelf, setAutoGeneratingShelf] = useState(false);
+
+  const handleShelfAutoGenerate = async () => {
+    setAutoGeneratingShelf(true);
+    onShowToast("🚀 AI đang tự động vẽ bộ 3 ảnh thật cho Game của bạn...");
+    try {
+      const res = await fetch("/api/ai/auto-creatives", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          projectId: project.id,
+          mode: "AUTO_PACK_3",
+          aspectRatio: "9:16",
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.project) {
+        onProjectUpdated(data.project);
+        onShowToast(`✅ Đã vẽ xong ${data.createdCount} ảnh thật mới!`);
+      }
+    } finally {
+      setAutoGeneratingShelf(false);
+    }
+  };
 
   const selectedAgent =
     project.agents.find((a) => a.id === selectedAgentId) || null;
@@ -95,10 +132,20 @@ export function Office3DTab({
     : [];
 
   return (
-    <div className="space-y-3">
-      {/* Top 3D Control Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
-        {/* Camera Department Focus Pills */}
+    <div className="space-y-3.5">
+      {/* Thanh 3 Bước Dễ Hiểu & Ô Chat Tạo Ảnh Thực Tế Giống ChatGPT */}
+      <QuickCreativeBar
+        project={project}
+        onProjectUpdated={onProjectUpdated}
+        onOpenDocumentUpload={onOpenDocumentUpload}
+        onOpenBannerEditorWithImage={onOpenBannerEditorWithImage}
+        onOpenAdOpsTab={onOpenAdOpsTab}
+        onApproveTaskQuick={onApproveTaskQuick}
+        onShowToast={onShowToast}
+      />
+
+      {/* Thanh Điều Khiển Góc Nhìn Camera 3D Gọn Đẹp */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-3 py-2 shadow-sm">
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
@@ -146,46 +193,26 @@ export function Office3DTab({
           ))}
         </div>
 
-        {/* Right Actions: Run AI Work + New Game Brief + 3D/2D Switch */}
         <div className="flex flex-wrap items-center gap-2">
           {runnableTasks.length > 0 && (
             <button
               type="button"
               disabled={Boolean(executingAgentId)}
               onClick={() => onExecuteAITask(runnableTasks[0])}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-cyan-600 to-indigo-600 px-3 py-1.5 text-xs font-bold text-white shadow-sm transition hover:from-cyan-500 hover:to-indigo-500 disabled:opacity-50"
-              title="Cho AI Agent bắt tay vào sản xuất sản phẩm thật và đi nộp sang Bàn Kiểm Duyệt"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-bold text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-50"
             >
               <Sparkles className="h-3.5 w-3.5" />
-              {executingAgentId
-                ? "AI đang sản xuất Creative..."
-                : "Chạy AI Sản Xuất Creative"}
+              {executingAgentId ? "Nhân viên đang làm..." : "Cho Nhân Viên Viết Bài"}
             </button>
           )}
 
           <button
             type="button"
-            onClick={onOpenDocumentUpload}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100"
-          >
-            📄 Tải Tài Liệu Game ({project.documents?.length || 0})
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenCompetitorSpy}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-pink-200 bg-pink-50 px-3 py-1.5 text-xs font-bold text-pink-700 transition hover:bg-pink-100"
-          >
-            🕵️ Research FB/TikTok/Huaban
-          </button>
-
-          <button
-            type="button"
             onClick={onOpenLaunchBriefModal}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-700 transition hover:bg-indigo-100"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 transition hover:bg-slate-50"
           >
-            <Rocket className="h-3.5 w-3.5" />
-            Giao Brief Game Mới
+            <Rocket className="h-3.5 w-3.5 text-indigo-600" />
+            Tạo Game Mới
           </button>
 
           {mode === "3D" && (
@@ -524,6 +551,15 @@ export function Office3DTab({
           )}
         </div>
       )}
+
+      {/* Kệ Trưng Bày & Tải Ảnh Thật 1-Chạm Ngay Dưới Văn Phòng 3D */}
+      <OfficeCreativeGalleryShelf
+        project={project}
+        onOpenBannerEditorWithImage={onOpenBannerEditorWithImage}
+        onApproveTaskQuick={onApproveTaskQuick}
+        onAutoGeneratePack={handleShelfAutoGenerate}
+        isGenerating={autoGeneratingShelf}
+      />
     </div>
   );
 }

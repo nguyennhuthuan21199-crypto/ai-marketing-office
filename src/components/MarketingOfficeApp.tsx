@@ -51,8 +51,11 @@ export function MarketingOfficeApp({
   );
   // Mở thẳng Văn phòng 3D làm màn hình trung tâm mặc định!
   const [activeTab, setActiveTab] = useState<TabKey>("office3d");
-  const [sidebarOpen, setSidebarOpen] = useState<boolean>(true);
+  // Thu gọn thanh kỹ thuật bên phải mặc định để giao diện thoáng, dễ nhìn (mở bất cứ lúc nào bằng nút 14 Agents)
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(false);
   const [selectedAgentFilter, setSelectedAgentFilter] = useState<string>("ALL");
+  const [studioInitialTask, setStudioInitialTask] =
+    useState<KanbanTaskDTO | null>(null);
 
   // Task Modal state
   const [modalOpen, setModalOpen] = useState(false);
@@ -115,7 +118,7 @@ export function MarketingOfficeApp({
     (t) => t.column === "PENDING_APPROVAL"
   );
 
-  const tabs: {
+  const primaryTabs: {
     key: TabKey;
     label: string;
     icon: React.ReactNode;
@@ -123,67 +126,64 @@ export function MarketingOfficeApp({
   }[] = [
     {
       key: "office3d",
-      label: "Văn phòng 3D",
+      label: "1. Văn Phòng 3D & Tạo Ảnh Tự Động",
       icon: <Cuboid className="h-4 w-4" />,
-      badge: "LIVE 3D",
-    },
-    {
-      key: "adops",
-      label: "Kết Nối & Set Camp Ads",
-      icon: <Rocket className="h-4 w-4" />,
-      badge:
-        activeProject.dataSource && activeProject.dataSource !== "DEMO"
-          ? "Số thật"
-          : "Meta · TikTok · Google",
+      badge: "TRUNG TÂM",
     },
     {
       key: "studio",
-      label: "Xưởng Ảnh & Banner",
+      label: "2. Xưởng Tạo Ảnh & Đóng Chữ",
       icon: <Palette className="h-4 w-4" />,
-      badge: "Xuất PNG Thật",
-    },
-    {
-      key: "competitors",
-      label: "Research Đa Kênh",
-      icon: <Search className="h-4 w-4" />,
-      badge: "FB · TikTok · Huaban · Baidu",
-    },
-    {
-      key: "kanban",
-      label: "Kanban UA",
-      icon: <KanbanSquare className="h-4 w-4" />,
-      badge:
-        pendingTasks.length > 0 ? `${pendingTasks.length} chờ duyệt` : undefined,
-    },
-    {
-      key: "overview",
-      label: "Tổng quan",
-      icon: <LayoutDashboard className="h-4 w-4" />,
+      badge: "Ảnh Thật AI",
     },
     {
       key: "strategy",
-      label: "Tài liệu & Chiến lược",
+      label: "3. Nạp Tài Liệu Game (GDD)",
       icon: <Compass className="h-4 w-4" />,
       badge:
         activeProject.documents && activeProject.documents.length > 0
           ? `${activeProject.documents.length} file`
-          : "Tải GDD",
+          : undefined,
     },
     {
-      key: "calendar",
-      label: "Lịch LiveOps",
-      icon: <CalendarDays className="h-4 w-4" />,
+      key: "competitors",
+      label: "4. Soi Ads Đối Thủ",
+      icon: <Search className="h-4 w-4" />,
+    },
+    {
+      key: "adops",
+      label: "5. Đi Set Camp & Số Thật",
+      icon: <Rocket className="h-4 w-4" />,
+      badge:
+        activeProject.dataSource && activeProject.dataSource !== "DEMO"
+          ? "Số thật"
+          : undefined,
+    },
+  ];
+
+  const extraTabs: {
+    key: TabKey;
+    label: string;
+  }[] = [
+    {
+      key: "kanban",
+      label: `📋 Bảng Việc Kanban (${activeProject.tasks.length})`,
     },
     {
       key: "analytics",
-      label: "Telemetry & ROAS",
-      icon: <BarChart3 className="h-4 w-4" />,
+      label: "📊 Biểu Đồ ROAS & CPI",
+    },
+    {
+      key: "calendar",
+      label: "📅 Lịch LiveOps",
+    },
+    {
+      key: "overview",
+      label: "📌 Tổng Quan Chiến Dịch",
     },
     {
       key: "autopilot",
-      label: "14 Bộ Phận AI",
-      icon: <Bot className="h-4 w-4" />,
-      badge: activeProject.agents.length,
+      label: "🤖 Cấu Hình 14 Nhân Viên AI",
     },
   ];
 
@@ -585,44 +585,70 @@ export function MarketingOfficeApp({
 
       <div className="flex flex-1 flex-col lg:flex-row">
         <main className="min-w-0 flex-1 px-4 py-3.5 lg:px-6">
-          {/* Tabs Navigation */}
+          {/* Thanh Menu 5 Bước Trực Quan Dễ Dùng + Menu Phụ Gọn Gàng */}
           <nav
             aria-label="Hệ thống Tabs quản trị Văn phòng Game Marketing"
-            className="mb-4 flex items-center gap-1.5 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm"
+            className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm"
           >
-            {tabs.map((tab) => {
-              const isActive = activeTab === tab.key;
-              return (
-                <button
-                  key={tab.key}
-                  type="button"
-                  onClick={() => setActiveTab(tab.key)}
-                  className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-                    isActive
-                      ? "bg-indigo-600 text-white shadow-sm"
-                      : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                  }`}
-                >
-                  {tab.icon}
-                  <span>{tab.label}</span>
-                  {tab.badge !== undefined && (
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
-                        isActive
-                          ? "bg-white/20 text-white"
-                          : tab.key === "office3d"
-                          ? "bg-cyan-100 text-cyan-800"
-                          : tab.key === "kanban"
-                          ? "bg-amber-100 text-amber-800"
-                          : "bg-slate-100 text-slate-700"
-                      }`}
-                    >
-                      {tab.badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {primaryTabs.map((tab) => {
+                const isActive = activeTab === tab.key;
+                return (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setActiveTab(tab.key)}
+                    className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                      isActive
+                        ? "bg-indigo-600 text-white shadow-sm"
+                        : "text-slate-700 hover:bg-slate-100 hover:text-slate-900"
+                    }`}
+                  >
+                    {tab.icon}
+                    <span>{tab.label}</span>
+                    {tab.badge !== undefined && (
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                          isActive
+                            ? "bg-white/20 text-white"
+                            : tab.key === "office3d"
+                            ? "bg-cyan-100 text-cyan-800"
+                            : "bg-indigo-50 text-indigo-700"
+                        }`}
+                      >
+                        {tab.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-1.5 pr-1">
+              <select
+                aria-label="Mở các bảng quản lý chi tiết khác"
+                value={
+                  extraTabs.some((t) => t.key === activeTab) ? activeTab : ""
+                }
+                onChange={(e) => {
+                  if (e.target.value) {
+                    setActiveTab(e.target.value as TabKey);
+                  }
+                }}
+                className={`rounded-xl border px-3 py-2 text-xs font-bold outline-none transition ${
+                  extraTabs.some((t) => t.key === activeTab)
+                    ? "border-indigo-600 bg-indigo-50 text-indigo-800"
+                    : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                }`}
+              >
+                <option value="">⚙️ Quản lý chi tiết khác...</option>
+                {extraTabs.map((et) => (
+                  <option key={et.key} value={et.key}>
+                    {et.label}
+                  </option>
+                ))}
+              </select>
+            </div>
           </nav>
 
           {activeTab === "office3d" && (
@@ -631,12 +657,23 @@ export function MarketingOfficeApp({
               executingAgentId={executingAgentId}
               executingTaskId={executingTaskId}
               regeneratingImageTaskId={regeneratingImageTaskId}
+              onProjectUpdated={replaceProjectInState}
               onExecuteAITask={(t) => handleExecuteAITask(t)}
               onRegenerateImage={handleRegenerateImage}
               onOpenApprovalModal={handleOpenApprovalModal}
               onOpenLaunchBriefModal={() => setLaunchModalOpen(true)}
               onOpenCompetitorSpy={() => setActiveTab("competitors")}
               onOpenDocumentUpload={() => setActiveTab("strategy")}
+              onOpenBannerEditorWithImage={(task) => {
+                setStudioInitialTask(task);
+                setActiveTab("studio");
+              }}
+              onOpenAdOpsTab={() => setActiveTab("adops")}
+              onApproveTaskQuick={async (tId) => {
+                const target = activeProject.tasks.find((x) => x.id === tId);
+                await handleApproveCreative(tId, target?.contentDraft || "");
+              }}
+              onShowToast={showToast}
               onOpenCreateTaskForAgent={(agentId) =>
                 handleOpenCreateTask("IN_PROGRESS", "", agentId)
               }
@@ -656,6 +693,7 @@ export function MarketingOfficeApp({
           {activeTab === "studio" && (
             <CreativeStudioTab
               project={activeProject}
+              initialTask={studioInitialTask}
               onProjectUpdated={replaceProjectInState}
               onShowToast={showToast}
             />

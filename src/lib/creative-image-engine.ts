@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { GoogleGenAI } from "@google/genai";
-import { loadAISettings } from "./ai-config";
+import { callRealLLM, loadAISettings } from "./ai-config";
 import { ASPECT_DIMENSIONS, AspectRatioKey } from "@/types/office";
 
 export { ASPECT_DIMENSIONS };
@@ -21,8 +21,20 @@ export interface GeneratedCreativeImage {
   source: string;
 }
 
+const FLUX_SPACES = [
+  "https://black-forest-labs-flux-1-schnell.hf.space",
+  "https://evalstate-flux1-schnell.hf.space",
+];
+
+const FLUX_DIMS: Record<AspectRatioKey, { w: number; h: number }> = {
+  "9:16": { w: 768, h: 1344 },
+  "1:1": { w: 1024, h: 1024 },
+  "4:5": { w: 896, h: 1120 },
+  "16:9": { w: 1344, h: 768 },
+};
+
 /**
- * Lưu ảnh tương thích cả Local Disk (public/generated) lẫn Cloud Serverless (Vercel Read-Only FS -> Data URI vào Postgres).
+ * Lưu ảnh tương thích cả Local Disk (public/generated) lẫn Cloud Serverless (Data URI vào Postgres).
  */
 export async function persistGeneratedImage(params: {
   buffer: Buffer;
@@ -36,7 +48,7 @@ export async function persistGeneratedImage(params: {
       await fs.writeFile(path.join(outDir, params.filename), params.buffer);
       return `/generated/${params.filename}`;
     } catch {
-      // Nếu ổ đĩa chỉ-đọc (Serverless / Container), tự chuyển sang Data URI lưu thẳng vào DB
+      // Fallback sang Data URI nếu môi trường chỉ đọc
     }
   }
   return `data:${params.mimeType};base64,${params.buffer.toString("base64")}`;
@@ -61,24 +73,243 @@ export function inferImageType(
   return "HOOK_KEYFRAME";
 }
 
-export function buildVisualPrompt(params: {
+/**
+ * Chuyển đổi mô tả tiếng Việt bình thường của người dùng (hoặc tiêu đề thẻ việc)
+ * thành Prompt Nhiếp ảnh thực tế / Điện ảnh tiếng Anh chuẩn ChatGPT Image.
+ */
+function buildFallbackEnglishDirectorPrompt(params: {
+  rawIdea: string;
+  gameName: string;
+  genre: string;
+  artStyle?: string;
+}): string {
+  const raw = params.rawIdea.trim();
+  const lower = raw.toLowerCase();
+  const genreLower = params.genre.toLowerCase();
+
+  // Nếu người dùng đã viết sẵn tiếng Anh đầy đủ (không có dấu tiếng Việt)
+  const hasVietnamese =
+    /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i.test(
+      raw
+    );
+  if (!hasVietnamese && raw.split(/\s+/).length >= 7) {
+    const style =
+      params.artStyle ||
+      "ultra realistic photography and cinematic lighting, sharp focus, 8k detail, no text, no watermark";
+    return `${raw}, ${style}`;
+  }
+
+  // Đoán bối cảnh game gốc để lồng lên màn hình điện thoại hoặc khung cảnh
+  const gameVisualTheme = /puzzle|giải đố|kẹo|xếp gạch|match|merge/i.test(
+    genreLower + " " + lower
+  )
+    ? "colorful glowing 3D crystal puzzle blocks and rainbow combo explosion"
+    : /bắn súng|shooter|fps|sinh tồn|cyberpunk/i.test(genreLower + " " + lower)
+    ? "intense futuristic tactical sci-fi firefight with neon laser effects"
+    : /chiến thuật|slg|xây thành|thủ thành|tam quốc/i.test(
+        genreLower + " " + lower
+      )
+    ? "massive medieval castle siege war with hundreds of armored troops and catapults"
+    : /anime|gacha|thẻ tướng|waifu/i.test(genreLower + " " + lower)
+    ? "vibrant anime fantasy heroes unleashing glowing elemental ultimate skills"
+    : "epic Eastern fantasy 3D action RPG swordsman fighting a giant glowing fire dragon boss";
+
+  const traits: string[] = [];
+
+  // 1. Nhóm Ảnh Chụp Người Thật / Đời Thực / UGC / Handcam (giống ảnh thật ChatGPT!)
+  const wantsRealPhoto =
+    /ảnh thật|chụp thật|người thật|thực tế|ugc|handcam|cầm điện thoại|chơi game|quán cafe|phòng ngủ|ghế gaming|streamer|bạn nữ|cô gái|chàng trai|game thủ/i.test(
+      lower
+    ) ||
+    (params.artStyle && /photorealistic|candid|dslr|sony/i.test(params.artStyle));
+
+  if (wantsRealPhoto) {
+    const subject = /nữ|cô gái|bạn gái/i.test(lower)
+      ? "an expressive, attractive young Asian female gamer in casual trendy hoodie"
+      : /tay cầm|pov|handcam|góc nhìn tay/i.test(lower)
+      ? "first-person POV close-up of real human hands holding a sleek bezel-less smartphone horizontally"
+      : "an excited young Asian gamer with genuine joyful reaction";
+
+    const location = /cafe|quán cà phê/i.test(lower)
+      ? "at a sunlit wooden cafe table with an iced coffee cup nearby, warm natural window bokeh"
+      : /ngoài trời|công viên|phố/i.test(lower)
+      ? "outdoors in a vibrant modern city evening with neon street bokeh lights"
+      : "in a cozy modern gaming room with warm ambient LED strip lights and soft depth of field";
+
+    return `Photorealistic real-life photograph shot on Sony A7R V 35mm f/1.4 lens: ${subject} holding a smartphone ${location}, the bright phone screen clearly showing ${gameVisualTheme} with crisp mobile game UI controls, natural skin texture, authentic candid lifestyle photography, ultra sharp focus, clean frame with no floating text or watermarks`;
+  }
+
+  // 2. Nhóm Mở Rương / Nổ Quà / SSR / Giftcode
+  if (/rương|nổ quà|ssr|quay|gacha|vàng|kho báu|vip|phần thưởng/i.test(lower)) {
+    traits.push(
+      "ornate golden fantasy treasure chest bursting open with blinding legendary golden light beams, floating glowing mythic swords, gems, and holographic crystals"
+    );
+  }
+  // 3. Nhóm Rồng / Boss / Chiến đấu
+  else if (/rồng|boss|quái vật|chiến đấu|pk|kiếm|đại chiến/i.test(lower)) {
+    const bossType = /băng|tuyết/i.test(lower)
+      ? "colossal frost crystal dragon breathing freezing blue ice storm"
+      : "colossal molten lava dragon boss roaring with glowing embers";
+    const heroType = /nữ/i.test(lower)
+      ? "heroic armored female swordmaster with flowing cape and glowing blade"
+      : "heroic armored warrior wielding a blazing divine greatsword";
+    traits.push(
+      `dramatic low-angle cinematic shot of ${heroType} facing a ${bossType} on a shattered ancient cliff`
+    );
+  }
+  // 4. Nhóm Giải đố / Thử thách 99%
+  else if (/giải đố|puzzle|99%|cứu|kéo chốt|mê cung/i.test(lower)) {
+    traits.push(
+      "ultra-tactile 3D isometric mobile puzzle diorama with glossy colorful gems, glowing golden treasure room, dramatic lava trap, rich Pixar-level 3D materials"
+    );
+  } else {
+    traits.push(`breathtaking centerpiece scene of ${gameVisualTheme}`);
+  }
+
+  if (/tuyết|băng|mùa đông/i.test(lower)) {
+    traits.push("swirling snow particles and icy blue rim light");
+  } else if (/vàng|hoàng kim|rực rỡ/i.test(lower)) {
+    traits.push("radiant golden hour volumetric light and sparkling particles");
+  } else if (/đêm|tối|mưa/i.test(lower)) {
+    traits.push("moody cinematic night storm with dramatic lightning reflections");
+  }
+
+  const styleHint =
+    params.artStyle ||
+    "Unreal Engine 5 path-traced cinematic render, hyper-realistic textures, dramatic volumetric lighting, masterpiece composition";
+
+  return `${traits.join(", ")}, ${styleHint}, clean visual artwork without any text, letters, or watermark`;
+}
+
+export async function buildSmartVisualPrompt(params: {
   gameName: string;
   genre: string;
   taskTitle: string;
   artStyle?: string;
   customPrompt?: string;
-}): string {
-  const styleHint =
-    params.artStyle ||
-    (params.genre.toLowerCase().includes("puzzle")
-      ? "3D glossy colorful casual mobile puzzle game render, high contrast lighting"
-      : "AAA 3D mobile RPG Unreal Engine 5 game key art, dramatic action lighting, vibrant VFX particles");
+}): Promise<string> {
+  const rawIdea = (params.customPrompt || params.taskTitle || params.gameName).trim();
 
-  if (params.customPrompt?.trim()) {
-    return `${params.customPrompt.trim()}, ${styleHint}, clean composition without text, no watermark`;
+  // Nếu người dùng đã gắn Gemini/OpenAI Key, nhờ LLM dịch & đạo diễn ánh sáng chuẩn DALL-E / ChatGPT
+  const settings = await loadAISettings();
+  if (settings.geminiApiKey || settings.openaiApiKey) {
+    try {
+      const llm = await callRealLLM({
+        systemPrompt:
+          "You are an elite commercial photography & game art director (like ChatGPT DALL-E prompt rewriter). Convert the user's Vietnamese or English request into ONE vivid, detailed 45-70 word English image generation prompt for FLUX.1 / Nano Banana. Focus purely on realistic visual subjects, lighting, camera lens, textures, and colors. NEVER include any text/letters/words to be written on the image. Output ONLY the raw English prompt.",
+        userPrompt: `Game: "${params.gameName}" (${params.genre})\nUser visual request: "${rawIdea}"\nPreferred style: "${
+          params.artStyle || "Photorealistic / AAA Game Art"
+        }"`,
+      });
+      const cleaned = llm.text.replace(/^["']|["']$/g, "").trim();
+      if (cleaned.length > 25) {
+        return `${cleaned}, clean composition without text or watermark`;
+      }
+    } catch {
+      // Fallback sang bộ đạo diễn cục bộ nhanh 0ms
+    }
   }
 
-  return `Mobile game marketing artwork for "${params.gameName}" (${params.genre}), scene concept: ${params.taskTitle}, ${styleHint}, clean composition without text, ultra detailed`;
+  return buildFallbackEnglishDirectorPrompt({
+    rawIdea,
+    gameName: params.gameName,
+    genre: params.genre,
+    artStyle: params.artStyle,
+  });
+}
+
+/**
+ * Gọi cụm GPU FLUX.1-schnell chính hãng (HuggingFace Gradio API — 0 cần API Key, 0 lỗi HTTP 402, ~3.5 giây/ảnh).
+ */
+async function generateViaFluxSchnellSpaces(params: {
+  prompt: string;
+  aspectRatio: AspectRatioKey;
+}): Promise<{ buffer: Buffer; mimeType: string; spaceUsed: string }> {
+  const dims = FLUX_DIMS[params.aspectRatio] || FLUX_DIMS["9:16"];
+  const errors: string[] = [];
+
+  for (const spaceBase of FLUX_SPACES) {
+    try {
+      const callRes = await fetch(`${spaceBase}/gradio_api/call/infer`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          data: [params.prompt, 0, true, dims.w, dims.h, 4],
+        }),
+        signal: AbortSignal.timeout(12000),
+      });
+
+      if (!callRes.ok) {
+        errors.push(`${spaceBase}: HTTP ${callRes.status}`);
+        continue;
+      }
+
+      const callJson: any = await callRes.json();
+      const eventId = callJson?.event_id;
+      if (!eventId) {
+        errors.push(`${spaceBase}: missing event_id`);
+        continue;
+      }
+
+      const sseRes = await fetch(
+        `${spaceBase}/gradio_api/call/infer/${eventId}`,
+        {
+          signal: AbortSignal.timeout(30000),
+        }
+      );
+      if (!sseRes.ok) {
+        errors.push(`${spaceBase} stream: HTTP ${sseRes.status}`);
+        continue;
+      }
+
+      const sseText = await sseRes.text();
+      // Tìm dòng data: [...] của event: complete
+      const completeMatch = sseText.match(
+        /event:\s*complete\s+data:\s*(\[[\s\S]+?\])\r?\n/
+      );
+      if (!completeMatch) {
+        errors.push(`${spaceBase}: incomplete stream`);
+        continue;
+      }
+
+      const parsedData = JSON.parse(completeMatch[1]);
+      const fileEntry = parsedData?.[0];
+      const imgUrl: string =
+        fileEntry?.url ||
+        (fileEntry?.path
+          ? `${spaceBase}/gradio_api/file=${fileEntry.path}`
+          : "");
+
+      if (!imgUrl) {
+        errors.push(`${spaceBase}: empty image url`);
+        continue;
+      }
+
+      const imgRes = await fetch(imgUrl, {
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!imgRes.ok) {
+        errors.push(`${spaceBase} download: HTTP ${imgRes.status}`);
+        continue;
+      }
+
+      const arr = await imgRes.arrayBuffer();
+      if (arr.byteLength > 4000) {
+        const mime =
+          (imgRes.headers.get("content-type") || "").split(";")[0] ||
+          "image/webp";
+        return {
+          buffer: Buffer.from(arr),
+          mimeType: mime,
+          spaceUsed: "FLUX.1-schnell Realistic Studio",
+        };
+      }
+    } catch (err: any) {
+      errors.push(`${spaceBase}: ${err?.message || "timeout"}`);
+    }
+  }
+
+  throw new Error(errors.join(" | ") || "FLUX.1 GPU Spaces busy");
 }
 
 export async function generateRealCreativeImage(params: {
@@ -95,18 +326,14 @@ export async function generateRealCreativeImage(params: {
     params.aspectRatio && ASPECT_DIMENSIONS[params.aspectRatio]
       ? params.aspectRatio
       : "9:16";
-  const rawDims = ASPECT_DIMENSIONS[aspectRatio];
-  // shortcut: dùng độ phân giải HD gọn (720p) trên Vercel Serverless để Data URI trong Postgres nhẹ ~110KB và phản hồi nhanh; Canvas Studio phía trình duyệt vẫn xuất PNG 1080x1920 sắc nét.
-  const scale = process.env.VERCEL ? 0.67 : 1;
-  const width = Math.round((rawDims.width * scale) / 8) * 8;
-  const height = Math.round((rawDims.height * scale) / 8) * 8;
 
   const imageType = inferImageType(
     params.agentCode,
     params.taskTitle,
     params.channel
   );
-  const imagePrompt = buildVisualPrompt({
+
+  const imagePrompt = await buildSmartVisualPrompt({
     gameName: params.gameName,
     genre: params.genre,
     taskTitle: params.taskTitle,
@@ -116,7 +343,7 @@ export async function generateRealCreativeImage(params: {
 
   const stamp = `${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`;
 
-  // 1. Google Gemini Nano Banana (Interactions API chuẩn SDK >= 3.8)
+  // 1. Google Gemini Nano Banana (nếu người dùng đã nhập GEMINI_API_KEY)
   const settings = await loadAISettings();
   if (settings.geminiApiKey) {
     try {
@@ -163,48 +390,66 @@ export async function generateRealCreativeImage(params: {
         };
       }
     } catch (err) {
-      console.warn("Nano Banana image generation fallback sang Flux AI:", err);
+      console.warn("Nano Banana fallback sang FLUX.1-schnell:", err);
     }
   }
 
-  // 2. Flux AI Image Generator (0 API Key · Timeout 28s + 1 Retry)
-  let lastErr = "";
-  for (let attempt = 1; attempt <= 2; attempt++) {
-    try {
-      const seed = Math.floor(Math.random() * 9999999);
-      const fluxUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(
-        imagePrompt
-      )}?width=${width}&height=${height}&seed=${seed}&model=flux&nologo=true`;
+  // 2. Cụm GPU FLUX.1-schnell chính hãng (Ảnh chụp thực tế & 3D sắc nét, 0 lỗi HTTP 402!)
+  try {
+    const fluxRes = await generateViaFluxSchnellSpaces({
+      prompt: imagePrompt,
+      aspectRatio,
+    });
+    const ext = fluxRes.mimeType.includes("png")
+      ? "png"
+      : fluxRes.mimeType.includes("jpeg")
+      ? "jpg"
+      : "webp";
+    const filename = `flux-real-${aspectRatio.replace(":", "x")}-${stamp}.${ext}`;
+    const savedUrl = await persistGeneratedImage({
+      buffer: fluxRes.buffer,
+      mimeType: fluxRes.mimeType,
+      filename,
+    });
+    return {
+      imageUrl: savedUrl,
+      imageType,
+      imagePrompt,
+      aspectRatio,
+      source: fluxRes.spaceUsed,
+    };
+  } catch (fluxErr: any) {
+    console.warn("FLUX.1 Spaces fallback:", fluxErr?.message || fluxErr);
+  }
 
-      const res = await fetch(fluxUrl, {
-        signal: AbortSignal.timeout(28000),
+  // 3. Dự phòng cuối Pollinations
+  const dims = FLUX_DIMS[aspectRatio];
+  const seed = Math.floor(Math.random() * 9999999);
+  const pollUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(
+    imagePrompt
+  )}?width=${dims.w}&height=${dims.h}&seed=${seed}&model=flux&nologo=true`;
+  const res = await fetch(pollUrl, { signal: AbortSignal.timeout(22000) });
+  const ct = res.headers.get("content-type") || "";
+  if (res.ok && ct.startsWith("image/")) {
+    const arr = await res.arrayBuffer();
+    if (arr.byteLength > 5000) {
+      const filename = `flux-backup-${stamp}.jpg`;
+      const savedUrl = await persistGeneratedImage({
+        buffer: Buffer.from(arr),
+        mimeType: ct.split(";")[0] || "image/jpeg",
+        filename,
       });
-      const ct = res.headers.get("content-type") || "";
-      if (res.ok && ct.startsWith("image/")) {
-        const arr = await res.arrayBuffer();
-        if (arr.byteLength > 5000) {
-          const filename = `flux-${aspectRatio.replace(":", "x")}-${stamp}.jpg`;
-          const savedUrl = await persistGeneratedImage({
-            buffer: Buffer.from(arr),
-            mimeType: ct.split(";")[0] || "image/jpeg",
-            filename,
-          });
-          return {
-            imageUrl: savedUrl,
-            imageType,
-            imagePrompt,
-            aspectRatio,
-            source: "Flux AI Live Generator",
-          };
-        }
-      }
-      lastErr = `HTTP ${res.status}`;
-    } catch (err: any) {
-      lastErr = err?.message || "timeout";
+      return {
+        imageUrl: savedUrl,
+        imageType,
+        imagePrompt,
+        aspectRatio,
+        source: "Flux Backup Generator",
+      };
     }
   }
 
   throw new Error(
-    `Không thể sinh ảnh AI lúc này (${lastErr}). Vui lòng thử lại hoặc gắn GEMINI_API_KEY trong Cài đặt AI.`
+    "Máy chủ vẽ ảnh đang quá tải tạm thời. Vui lòng bấm tạo lại sau vài giây hoặc thêm GEMINI_API_KEY trong Cài đặt AI."
   );
 }

@@ -17,6 +17,7 @@ import {
   KanbanTaskDTO,
   ProjectDTO,
 } from "@/types/office";
+import { downloadCleanRealImage } from "../QuickCreativeBar";
 
 type LayoutTemplate =
   | "VIRAL_HOOK"
@@ -27,33 +28,39 @@ type LayoutTemplate =
 
 interface CreativeStudioTabProps {
   project: ProjectDTO;
+  initialTask?: KanbanTaskDTO | null;
   onProjectUpdated: (project: ProjectDTO) => void;
   onShowToast: (msg: string) => void;
 }
 
 const ART_STYLES = [
   {
-    label: "3D Unreal Engine 5 RPG / Action",
+    label: "📸 Ảnh Chụp Thực Tế (Người thật / Đời thực như ChatGPT)",
+    value:
+      "Photorealistic real-life photograph shot on Sony A7R V 35mm f/1.4 lens, authentic natural lighting, realistic human skin and hands, shallow depth of field",
+  },
+  {
+    label: "⚔️ 3D Unreal Engine 5 RPG / Điện Ảnh Chân Thực",
     value:
       "AAA 3D mobile game Unreal Engine 5 key art, dramatic volumetric lighting, glowing weapon VFX, ultra detailed",
   },
   {
-    label: "2D Anime Gacha / Cel-Shading",
+    label: "🌸 2D Anime Gacha / Cel-Shading Sắc Nét",
     value:
       "High-budget 2D anime mobile gacha splash art, vibrant cel-shaded character illustration, dynamic aura particles",
   },
   {
-    label: "3D Casual / Puzzle Khối Gỗ & Kẹo",
+    label: "🧩 3D Casual / Puzzle Khối Gỗ & Pha Lê",
     value:
       "Bright colorful 3D tactile casual mobile puzzle game render, glossy blocks and gems, satisfying high contrast lighting",
   },
   {
-    label: "Chiến Thuật SLG / Công Thành Chiến",
+    label: "🏰 Chiến Thuật SLG / Công Thành Chiến",
     value:
       "Epic isometric 4X strategy mobile war game key art, massive castle siege battle, cinematic golden hour lighting",
   },
   {
-    label: "Bắn Súng Sci-Fi / Cyberpunk Shooter",
+    label: "🔫 Bắn Súng Sci-Fi / Cyberpunk Shooter",
     value:
       "Futuristic tactical hero shooter mobile game art, neon rim lighting, intense combat pose, crisp depth of field",
   },
@@ -95,6 +102,7 @@ function drawRoundedRect(
 
 export function CreativeStudioTab({
   project,
+  initialTask,
   onProjectUpdated,
   onShowToast,
 }: CreativeStudioTabProps) {
@@ -148,12 +156,17 @@ export function CreativeStudioTab({
 
   useEffect(() => {
     setHeadline(project.name.toUpperCase());
+    if (initialTask && initialTask.imageUrl) {
+      setBgImageUrl(initialTask.imageUrl);
+      setAttachTaskId(initialTask.id);
+      return;
+    }
     setAttachTaskId(project.tasks[0]?.id || "");
     const firstWithImg = project.tasks.find((t) => t.imageUrl);
     if (firstWithImg?.imageUrl) {
       setBgImageUrl(firstWithImg.imageUrl);
     }
-  }, [project.id, project.name, project.tasks]);
+  }, [project.id, project.name, project.tasks, initialTask]);
 
   // Vẽ trực tiếp lên HTML5 Canvas ở đúng độ phân giải chuẩn chạy Ads (1080x1920 / 1080x1080 / 1920x1080)
   const renderAdCanvas = useCallback(async () => {
@@ -389,11 +402,16 @@ export function CreativeStudioTab({
   }, [renderAdCanvas]);
 
   // Gọi AI vẽ ảnh nền thật mới 100%
-  const handleGenerateNewAIArtwork = async () => {
-    if (!prompt.trim()) return;
+  const handleGenerateNewAIArtwork = async (
+    overridePrompt?: string,
+    overrideStyle?: string
+  ) => {
+    const finalPrompt = (overridePrompt ?? prompt).trim();
+    const finalStyle = overrideStyle ?? artStyle;
+    if (!finalPrompt) return;
     setGeneratingAI(true);
     onShowToast(
-      "🎨 Đang gọi AI vẽ hình Key Art mới theo mô tả của bạn (khoảng 6-15 giây)..."
+      "🎨 AI đang vẽ ảnh thật sắc nét cho bạn (khoảng 4-10 giây)..."
     );
     try {
       const res = await fetch("/api/ai/generate-image", {
@@ -402,8 +420,8 @@ export function CreativeStudioTab({
         body: JSON.stringify({
           gameName: project.name,
           genre: project.industry,
-          customPrompt: prompt.trim(),
-          artStyle,
+          customPrompt: finalPrompt,
+          artStyle: finalStyle,
           aspectRatio,
         }),
       });
@@ -414,7 +432,7 @@ export function CreativeStudioTab({
         setLastGeneratorSource(data.image.source || "AI Generator");
         refreshGallery();
         onShowToast(
-          `✅ Đã vẽ xong ảnh mới bằng ${data.image.source}! Bạn có thể chỉnh chữ & tải file .PNG ngay.`
+          `✅ Đã vẽ xong ảnh thật bằng ${data.image.source}! Bạn có thể tải ảnh gốc sạch hoặc đóng chữ PNG ngay.`
         );
       }
     } catch (err: any) {
@@ -542,15 +560,70 @@ export function CreativeStudioTab({
           </div>
         </div>
 
+        {/* 6 Nút Mẫu Ảnh Thực Tế 1-Chạm (Bấm là vẽ ngay không cần nghĩ câu lệnh!) */}
+        <div>
+          <label className="mb-1.5 block text-xs font-bold text-indigo-800">
+            ⚡ Chọn Mẫu Tự Động 1-Chạm (Giống ChatGPT):
+          </label>
+          <div className="grid grid-cols-2 gap-1.5">
+            {[
+              {
+                label: "📸 Người thật chơi game",
+                text: `Ảnh chụp thật bạn trẻ hào hứng cầm điện thoại chơi ${project.name} trong phòng gaming ánh đèn ấm áp`,
+                style: ART_STYLES[0].value,
+              },
+              {
+                label: "📱 Tay thật cầm máy POV",
+                text: `Góc chụp tay thật cầm điện thoại (POV Handcam) trên bàn gỗ quán cafe đang chiến game ${project.name}`,
+                style: ART_STYLES[0].value,
+              },
+              {
+                label: "⚔️ Đại chiến Boss 3D",
+                text: `Cảnh điện ảnh 3D nhân vật chính tung chiêu cuối đối đầu Rồng Boss khổng lồ trong ${project.name}`,
+                style: ART_STYLES[1].value,
+              },
+              {
+                label: "🎁 Mở rương nổ quà SSR",
+                text: `Mở rương kho báu hoàng kim bùng nổ ánh sáng vàng và thần binh SSR bay lơ lửng`,
+                style: ART_STYLES[1].value,
+              },
+              {
+                label: "🧩 Thử thách giải đố 99%",
+                text: `Màn chơi giải đố 3D kịch tính đầy vàng và bẫy dung nham kích thích tò mò`,
+                style: ART_STYLES[3].value,
+              },
+              {
+                label: "🌸 Nhân vật Anime SSR",
+                text: `Nhân vật tướng SSR phong cách Anime tuyệt đẹp tung kỹ năng ánh sáng rực rỡ`,
+                style: ART_STYLES[2].value,
+              },
+            ].map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                disabled={generatingAI}
+                onClick={() => {
+                  setPrompt(preset.text);
+                  setArtStyle(preset.style);
+                  void handleGenerateNewAIArtwork(preset.text, preset.style);
+                }}
+                className="rounded-xl border border-indigo-200 bg-indigo-50/60 px-2.5 py-2 text-left text-[11px] font-bold text-slate-800 transition hover:border-indigo-500 hover:bg-indigo-100 disabled:opacity-50"
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
         <div>
           <label className="mb-1 block text-xs font-bold text-slate-700">
-            Mô tả cảnh Game muốn AI vẽ (Tiếng Anh hoặc Tiếng Việt)
+            Hoặc tự gõ Tiếng Việt yêu cầu bất kỳ
           </label>
           <textarea
             rows={3}
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
-            placeholder="VD: Chiến binh cầm đại đao lửa đứng trước rồng hắc ám khổng lồ, hiệu ứng tia lửa điện..."
+            placeholder="VD: Ảnh chụp thật bạn nữ ngồi quán cafe cầm điện thoại chơi game kiếm hiệp nổ rương vàng..."
             className="w-full rounded-xl border border-slate-300 bg-slate-50 p-2.5 text-xs text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none"
           />
         </div>
@@ -596,13 +669,13 @@ export function CreativeStudioTab({
         <button
           type="button"
           disabled={generatingAI}
-          onClick={handleGenerateNewAIArtwork}
+          onClick={() => void handleGenerateNewAIArtwork()}
           className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 py-2.5 text-xs font-extrabold text-white shadow-md transition hover:from-indigo-500 hover:to-cyan-500 disabled:opacity-50"
         >
           <ImagePlus className="h-4 w-4" />
           {generatingAI
-            ? "AI đang vẽ hình mới (6-15s)..."
-            : "Vẽ Hình AI Mới Ngay"}
+            ? "AI đang vẽ ảnh thật (4-10s)..."
+            : "Vẽ Ảnh Thật Mới Theo Mô Tả"}
         </button>
 
         {lastGeneratorSource && (
@@ -710,14 +783,27 @@ export function CreativeStudioTab({
           />
         </div>
 
-        <button
-          type="button"
-          onClick={handleDownloadHighResPNG}
-          className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 py-3 text-xs font-black text-slate-950 shadow-lg transition hover:bg-emerald-400"
-        >
-          <Download className="h-4 w-4" />
-          TẢI FILE .PNG CHUẨN CHẠY ADS ({dims.exportW}×{dims.exportH})
-        </button>
+        <div className="mt-4 w-full space-y-2">
+          <button
+            type="button"
+            onClick={() =>
+              void downloadCleanRealImage(bgImageUrl, `${project.slug}-raw`)
+            }
+            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-500 py-2.5 text-xs font-black text-white shadow-lg transition hover:bg-indigo-400"
+          >
+            <Download className="h-4 w-4" />
+            1. TẢI ẢNH THẬT GỐC (KHÔNG CHỮ — GIỐNG CHATGPT)
+          </button>
+
+          <button
+            type="button"
+            onClick={handleDownloadHighResPNG}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 py-2.5 text-xs font-black text-slate-950 shadow-lg transition hover:bg-emerald-400"
+          >
+            <Download className="h-4 w-4" />
+            2. TẢI BANNER ĐÃ ĐÓNG CHỮ (.PNG {dims.exportW}×{dims.exportH})
+          </button>
+        </div>
       </div>
 
       {/* CỘT PHẢI (4 cols): ĐÓNG CHỮ TIẾNG VIỆT, GIFTCODE & XUẤT SANG KANBAN */}

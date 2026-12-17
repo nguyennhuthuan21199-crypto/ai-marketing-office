@@ -10,6 +10,9 @@ prisma/*.db-journal
 prisma/ai-settings.json
 public/uploads/*
 public/generated/upload-*
+public/generated/flux-real-*
+public/generated/nanobanana-*
+public/generated/ad-banner-*
 
 # Environment secrets
 .env
